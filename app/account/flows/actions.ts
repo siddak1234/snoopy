@@ -674,7 +674,7 @@ export async function decideApproval(
       runId = (await decideWorkspaceApproval(workspaceId, approvalId, body))
         .approval.runId;
     } catch (error) {
-      refused.expired = await expiredApproval(error);
+      refused.expired = await expiredApproval(error, workspaceId);
       if (!refused.expired) throw error;
     }
   });

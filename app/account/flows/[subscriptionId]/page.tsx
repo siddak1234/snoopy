@@ -19,7 +19,12 @@ import {
   listConnectionProviders,
   listConnections,
 } from "@/lib/connections";
-import { connectionFor, connectionState } from "@/lib/connection-rows";
+import {
+  connectionFace,
+  connectionFor,
+  connectionState,
+  vendorLabel,
+} from "@/lib/connection-rows";
 import { EMAIL_UNAVAILABLE, emailPath, recipientsLine } from "@/lib/flow-email";
 import {
   NONE,
@@ -226,16 +231,29 @@ export default async function FlowPage(
   const setup: AutomationSetupField[] = subscription.setup ?? [];
   const vendorFields = connectionFields(setup);
   const declared = entry?.requiredConnections ?? [];
-  const nameOf = (providerId: string) =>
-    declared.find((connection) => connection.providerId === providerId)
-      ?.displayName ??
-    providerById.get(providerId)?.displayName ??
-    providerId;
+  // A connection's face (backend ADR-0055): the vendor its sign-in names —
+  // "Epic (test system)" and its mark — ahead of the flow's own name for it
+  // ("EHR"); else the flow's name, the provider's, or its id, as before.
+  const faceOf = (providerId: string) =>
+    connectionFace(
+      providerById.get(providerId),
+      connectionFor(connections.connections, providerId),
+      declared.find((connection) => connection.providerId === providerId)
+        ?.displayName ??
+        providerById.get(providerId)?.displayName ??
+        providerId,
+    );
+  const nameOf = (providerId: string) => faceOf(providerId).name;
   const owed = owedLines(
     { ...subscription, setup },
     declared,
     providers.providers,
     connected,
+    (providerId) =>
+      vendorLabel(
+        providerById.get(providerId),
+        connectionFor(connections.connections, providerId),
+      ),
   );
   // STEPS by the catalog's groups only for the version they were declared
   // for; a flow on another version gets its steps by title. Since Build 22
@@ -270,11 +288,7 @@ export default async function FlowPage(
       >
         <ConnectionRowBody
           mark={
-            none ? (
-              <NoneMark />
-            ) : (
-              <ConnectionMark icon={providerById.get(chosen)?.icon} />
-            )
+            none ? <NoneMark /> : <ConnectionMark icon={faceOf(chosen).icon} />
           }
           name={none ? NONE_LABEL : nameOf(chosen)}
           line={

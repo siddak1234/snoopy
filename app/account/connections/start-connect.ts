@@ -10,8 +10,8 @@ export type ConnectStart =
 /**
  * A connect started from a row, written once for Connections' Connect and
  * Reconnect, for a flow step's vendor rows (Build 25, the review's R5c 5;
- * the app's `connectOAuthProvider`) and for an EHR sign-in's form (`signIn`,
- * its vendor and FHIR address; backend ADR-0054). The platform is asked to
+ * the app's `connectOAuthProvider`) and for an EHR vendor's sign-in (`signIn`,
+ * its vendor and any FHIR address; backend ADR-0054, ADR-0055). The platform is asked to
  * begin. A grant it reuses says as whom, and the page stays. A refusal, or
  * an answer with no consent page, comes back in words — an EHR sign-in over
  * another address `replaceable`. Otherwise this tab keeps which provider and

@@ -352,7 +352,7 @@ test("one refusal, one alert, in the connections dialogs (register F52)", () => 
   // alert, and nothing repeats it outside (Build 21: the one connection row).
   assert.match(
     panel,
-    /\{failed \? \(\s*<p\s+role="alert"[^>]*>\s*\{rowError\.message\}/u,
+    /rowError\?\.row === row \? \(\s*<p\s+role="alert"[^>]*>\s*\{rowError\.message\}/u,
   );
   assert.equal(
     (panel.match(/<FormError message=\{error\} \/>/gu) ?? []).length,
@@ -1095,7 +1095,7 @@ test("Replace account is off the connection row, and nothing names a connection 
     );
   for (const path of [
     "app/account/connections/actions.ts",
-    "app/account/connections/SignInForm.tsx",
+    "app/account/connections/SignInDialog.tsx",
   ])
     assert.doesNotMatch(code(path), /Replace account/u, path);
   const actions = code("app/account/connections/actions.ts");

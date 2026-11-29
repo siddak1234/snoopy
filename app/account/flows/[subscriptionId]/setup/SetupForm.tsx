@@ -13,6 +13,7 @@ import type {
 import type { Connection, OfferedProvider } from "@/lib/connections";
 import {
   connectionFor,
+  connectionName,
   connectionState,
   type ProviderAuthType,
 } from "@/lib/connection-rows";
@@ -72,7 +73,8 @@ const UNAVAILABLE = "This flow is not responding, so it cannot run yet.";
  * for {title}."), a required field left empty ("Fill in: {titles}."), a vendor
  * chosen and not connected ("Connect {name} first, or choose None." — for
  * Save, only a vendor this page changed), and, to turn on, an account the flow
- * cannot run without ("Connect {names} first.") or a flow not answering.
+ * cannot run without ("Connect {names} first.", each named as its row names
+ * it: "Connect Epic first.") or a flow not answering.
  *
  * Back from a vendor's sign-in that connected the vendor the connect left for,
  * that vendor is its step's choice, until another is picked.
@@ -256,7 +258,11 @@ export function SetupForm({
       );
       if (owed.length > 0) {
         setError(
-          connectFirst(owed.map((provider) => provider.displayName).join(", ")),
+          connectFirst(
+            owed
+              .map((provider) => connectionName(provider, connections))
+              .join(", "),
+          ),
         );
         return;
       }

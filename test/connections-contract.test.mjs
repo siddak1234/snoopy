@@ -129,7 +129,10 @@ test("provider help is rendered from declared credential fields without scope cl
     resolve(import.meta.dirname, "../app/account/connections/KeyFields.tsx"),
     "utf8",
   );
-  assert.match(panel, /<KeyFields provider=\{selectedProvider\} \/>/);
+  assert.match(
+    panel,
+    /<KeyFields\s+provider=\{selectedProvider\}\s+vendor=\{selectedVendor\?\.id\}\s+\/>/,
+  );
   assert.match(fields, /hint=\{field\.help\}/);
   for (const source of [panel, fields])
     assert.doesNotMatch(

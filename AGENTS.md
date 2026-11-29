@@ -16,8 +16,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - The Next.js **website and web app** for Autom8x, one of four independent
   repositories. **Public:** nothing private (a path, key, email or host) lands here.
-- The required check is `all-green`. `CLAUDE.md` is only `@AGENTS.md`, so this
-  file is the router: 150 lines or fewer, links rather than detail.
+- The required check is `all-green`. `CLAUDE.md` is only `@AGENTS.md`, so this file is the router: 150 lines or fewer, links rather than detail.
 
 ## Start here, every session
 
@@ -49,6 +48,7 @@ records by size. Then:
 | Push a change | `/audit-change` ([skill](.claude/skills/audit-change/SKILL.md)), "Gates and push" below |
 | Find where something lives | the `explorer` agent ([.claude/agents/explorer.md](.claude/agents/explorer.md)) |
 | Review a branch before it lands | the `reviewer` agent ([.claude/agents/reviewer.md](.claude/agents/reviewer.md)) |
+| A round's design check, or the one review, by the website's standards | the `web-frontend` role agent ([.claude/agents/web-frontend.md](.claude/agents/web-frontend.md)): this repository's own, not kit (backend ENGINEERING-STANDARD (g)) |
 | Build a lane from a brief | the `builder` agent ([.claude/agents/builder.md](.claude/agents/builder.md)) |
 | Research one lens of a flow idea on the web | the `researcher` agent ([.claude/agents/researcher.md](.claude/agents/researcher.md)); snoopy-automations' `/create-flow` runs it, never this repository's work |
 | A finding's history (F-numbers), a closed record | the private backend's `snoopy-backend/docs/records/snoopy/` ("Records" below) |

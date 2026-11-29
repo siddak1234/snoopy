@@ -26,16 +26,28 @@ import {
   disconnectBody,
   disconnectTitle,
   isKeyless,
+  replacedConnection,
+  unlistedConnection,
+  vendorChoicesOf,
+  vendorRowAction,
+  vendorRowLine,
+  vendorRowState,
+  type VendorChoice,
 } from "@/lib/connection-rows";
 import type { Connection, OfferedProvider } from "@/lib/connections";
 import {
+  accountMismatch,
   ehrSignInReturn,
+  isSmart,
   opensKeyForm,
-  opensSignInForm,
+  signInCredentials,
+  signsInAtOnce,
+  smartVendor,
+  type SmartVendor,
 } from "@/lib/smart-backend";
 import { connectProviderWithKey, disconnectConnection } from "./actions";
 import { KeyFields } from "./KeyFields";
-import { SignInForm } from "./SignInForm";
+import { SignInDialog } from "./SignInDialog";
 import {
   PENDING_CONNECT,
   takeConnectReturn,
@@ -55,6 +67,14 @@ function pendingConnect(): string | null {
 
 const noSubscription = () => () => {};
 
+/** A vendor's row, by its provider and its id: its test id and its answer's key. */
+function vendorRow(
+  provider: { providerId: string },
+  choice: { id: string },
+): string {
+  return `${provider.providerId}-${choice.id}`;
+}
+
 /**
  * The connections a page lists, each the one row (Build 21, spec A4; the
  * owner's build 20 items 6 and 7): Connections, and a flow page's Connections
@@ -65,7 +85,7 @@ const noSubscription = () => () => {};
  * "Disconnect from QuickBooks" and Replace account~~ until Build 21 (the
  * owner's ~04:15Z: "we will list on apples app store not intuits. so we do
  * not need that"); the platform's replace route is used only by an EHR
- * sign-in's Replace, in its form (`SignInForm`, backend ADR-0054).
+ * sign-in's Replace, in its dialog (`SignInDialog`, backend ADR-0054).
  *
  * `canManage` is the page's reading of the platform's rule: connecting or
  * disconnecting supersedes the account every flow in the workspace acts
@@ -73,15 +93,25 @@ const noSubscription = () => () => {};
  * told who can change them (register F8); the server refuses them either way.
  *
  * Connect and Reconnect go through the provider at once — Reconnect keeps the
- * account (backend ADR-0019 §4) — and a key provider's, or a SMART Backend
- * Services EHR's (backend ADR-0050), opens its key form (`KeyFields`); an EHR
- * a person signs in to (`smart-launch`, ADR-0054) opens its sign-in form
- * (`SignInForm`), and its Reconnect is "Sign in again". A
- * connect started on a flow's page (`returnTo`) comes back to it, and a sign-in
- * refused for a reason a person can act on says it in the spec's words
- * (`ehrSignInReturn`), here or on that page. **Disconnect
- * asks first**, saying what it stops: "{n} live flows use it. They stop until
- * you connect it again."
+ * account (backend ADR-0019 §4) — and a key provider's opens its key form
+ * (`KeyFields`). A connect started on a flow's page (`returnTo`) comes back to
+ * it, and a sign-in refused for a reason a person can act on says it in the
+ * spec's words (`ehrSignInReturn`), here or on that page. **Disconnect asks
+ * first**, saying what it stops: "{n} live flows use it. They stop until you
+ * connect it again."
+ *
+ * **An EHR is its vendors' rows** (Round 22, backend ADR-0055): a SMART
+ * provider is one row per vendor the platform lists (`vendorChoices`) — its
+ * mark, its label, its state ("Not available yet", "Not connected",
+ * "Connected", "Needs attention") and its one button, none while it is not
+ * available, and Disconnect alone for a vendor no longer offered — and a
+ * live connection that names no listed vendor its own row, as before, with
+ * Disconnect. A vendor's Connect signs in at once for a
+ * fixed address with nothing to ask (`signsInAtOnce`: Epic's test system);
+ * any other opens its dialog (`SignInDialog`): Replace first when another EHR
+ * connection is live (one per workspace), its card, then the sign-in. A SMART
+ * Backend Services EHR's (ADR-0050) opens the key form, the row's vendor sent
+ * unseen. Its Reconnect is "Sign in again", which shows no card.
  */
 export function ConnectionsPanel({
   connections,
@@ -109,9 +139,9 @@ export function ConnectionsPanel({
   const [selectedProvider, setSelectedProvider] =
     useState<OfferedProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // A connect's answer, under its row.
+  // A connect's answer, under its row (`row`: a provider's id, or a vendor row's).
   const [rowError, setRowError] = useState<{
-    providerId: string;
+    row: string;
     message: string;
   } | null>(null);
   const [retryWithSameIntent, setRetryWithSameIntent] = useState(false);
@@ -119,11 +149,26 @@ export function ConnectionsPanel({
     null,
   );
   const [pending, startTransition] = useTransition();
-  const [busyProvider, setBusyProvider] = useState<string | null>(null);
-  // The provider whose disconnect is being confirmed, and its refusal.
-  const [disconnecting, setDisconnecting] = useState<OfferedProvider | null>(
+  // The row a connect was started from: a provider's id, or a vendor's row's.
+  const [busyRow, setBusyRow] = useState<string | null>(null);
+  // A SMART Backend Services EHR's key form: the vendor its row stands for.
+  const [selectedVendor, setSelectedVendor] = useState<SmartVendor | null>(
     null,
   );
+  // An EHR vendor's dialog: its provider by id, so a read again brings the
+  // connection Replace names.
+  const [signingIn, setSigningIn] = useState<{
+    providerId: string;
+    vendor: SmartVendor;
+    replaces: string | null;
+    skipCard: boolean;
+  } | null>(null);
+  // The connection whose disconnect is being confirmed — by its provider,
+  // named as its row names it — and its refusal.
+  const [disconnecting, setDisconnecting] = useState<{
+    provider: OfferedProvider;
+    name: string;
+  } | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Read in the browser only: the server cannot know, so the unfinished-connect
@@ -146,6 +191,7 @@ export function ConnectionsPanel({
 
   const close = () => {
     setSelectedProvider(null);
+    setSelectedVendor(null);
     setError(null);
     setRetryWithSameIntent(false);
     setConnectionIntentKey(null);
@@ -154,51 +200,120 @@ export function ConnectionsPanel({
   const connectionOf = (providerId: string) =>
     connectionFor(connections, providerId);
 
-  const authorize = (provider: OfferedProvider) => {
-    setBusyProvider(provider.providerId);
+  const already = (name: string, connectedAs: string) => {
+    setNotice(
+      `${name} is already connected as ${connectedAs}, with everything it needs — there is nothing to authorize.`,
+    );
+    router.refresh();
+  };
+
+  /**
+   * A connect begun from a row, its answer under that row: an OAuth
+   * provider's, or an EHR vendor's sign-in that begins at once — whose 409
+   * says its first sentence and reads the connections again, so the next
+   * press asks Replace.
+   */
+  const authorize = (
+    row: string,
+    provider: OfferedProvider,
+    vendor?: SmartVendor,
+  ) => {
+    setBusyRow(row);
     startTransition(async () => {
       const started = await startConnect(
         workspaceId,
         provider.providerId,
         returnTo,
+        vendor ? { credentials: signInCredentials(vendor) } : undefined,
       );
       if (started.status === "already") {
-        setBusyProvider(null);
-        setNotice(
-          `${provider.displayName} is already connected as ${started.connectedAs}, with everything it needs — there is nothing to authorize.`,
-        );
-        router.refresh();
+        setBusyRow(null);
+        already(vendor?.label ?? provider.displayName, started.connectedAs);
         return;
       }
       if (started.status === "refused") {
-        setBusyProvider(null);
+        setBusyRow(null);
         setRowError({
-          providerId: provider.providerId,
-          message: started.message,
+          row,
+          message: started.replaceable
+            ? accountMismatch(false)
+            : started.message,
         });
+        if (started.replaceable) router.refresh();
       }
     });
   };
 
-  /** The row's one button. What the last one came back with goes as the next is pressed. */
-  const press = (provider: OfferedProvider) => {
+  const opened = () => {
     setError(null);
     setRowError(null);
     setNotice(null);
-    if (connectionState(connectionOf(provider.providerId)) === "connected") {
+  };
+
+  /** The key form, its intent new. */
+  const openKeyForm = (provider: OfferedProvider, vendor?: SmartVendor) => {
+    // This is intentionally browser-memory only: it identifies one explicit
+    // connect intent, but neither it nor any credential is persisted.
+    setConnectionIntentKey(`connection-${crypto.randomUUID()}`);
+    setRetryWithSameIntent(false);
+    setSelectedVendor(vendor ?? null);
+    setSelectedProvider(provider);
+  };
+
+  /** The row's one button. What the last one came back with goes as the next is pressed. */
+  const press = (provider: OfferedProvider, name = provider.displayName) => {
+    opened();
+    const connection = connectionOf(provider.providerId);
+    // A live EHR connection no vendor row draws has Disconnect alone.
+    if (
+      connectionState(connection) === "connected" ||
+      (isSmart(provider.authType) && connection)
+    ) {
       setDisconnectError(null);
-      setDisconnecting(provider);
+      setDisconnecting({ provider, name });
       return;
     }
-    if (opensKeyForm(provider.authType) || opensSignInForm(provider.authType)) {
-      // This is intentionally browser-memory only: it identifies one explicit
-      // connect intent, but neither it nor any credential is persisted.
-      setConnectionIntentKey(`connection-${crypto.randomUUID()}`);
-      setRetryWithSameIntent(false);
-      setSelectedProvider(provider);
+    if (opensKeyForm(provider.authType)) {
+      openKeyForm(provider);
       return;
     }
-    authorize(provider);
+    authorize(provider.providerId, provider);
+  };
+
+  /** An EHR vendor's row's one button (backend ADR-0055). */
+  const pressVendor = (provider: OfferedProvider, choice: VendorChoice) => {
+    opened();
+    const connection = connectionOf(provider.providerId);
+    const state = vendorRowState(choice, connection);
+    const vendor = smartVendor(provider, choice.id);
+    // Connected, or a vendor no longer offered (`vendorRowAction`): Disconnect.
+    if (
+      vendorRowAction(state, provider.authType, {
+        offered: Boolean(vendor),
+        connection,
+      }) === DISCONNECT_LABEL
+    ) {
+      setDisconnectError(null);
+      setDisconnecting({ provider, name: choice.label });
+      return;
+    }
+    if (!vendor) return;
+    if (opensKeyForm(provider.authType)) {
+      openKeyForm(provider, vendor);
+      return;
+    }
+    const replaces = replacedConnection(connection, choice.id);
+    const again = state === "attention";
+    if (signsInAtOnce(vendor, replaces, again)) {
+      authorize(vendorRow(provider, choice), provider, vendor);
+      return;
+    }
+    setSigningIn({
+      providerId: provider.providerId,
+      vendor,
+      replaces,
+      skipCard: again,
+    });
   };
 
   const submitKey = (formData: FormData) => {
@@ -229,7 +344,7 @@ export function ConnectionsPanel({
     setDisconnectError(null);
   };
 
-  const confirmDisconnect = (provider: OfferedProvider) => {
+  const confirmDisconnect = ({ provider }: { provider: OfferedProvider }) => {
     const connection = connectionOf(provider.providerId);
     if (!connection) return;
     setDisconnectError(null);
@@ -253,6 +368,95 @@ export function ConnectionsPanel({
         connection.providerId === returnedFor &&
         connection.status === "connected",
     );
+
+  /** A row's one button: Disconnect in red (it ends the connection every flow here acts through, the owner's build 12, #5); else ours. */
+  const rowButton = (
+    row: string,
+    action: ReturnType<typeof connectionAction>,
+    name: string,
+    onClick: () => void,
+  ) =>
+    action === DISCONNECT_LABEL ? (
+      <Button
+        type="button"
+        variant="danger"
+        size="sm"
+        disabled={pending}
+        aria-label={`Disconnect ${name}`}
+        onClick={onClick}
+      >
+        Disconnect
+      </Button>
+    ) : (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={pending}
+        aria-label={actionLabel(action, name)}
+        onClick={onClick}
+      >
+        {busyRow === row && pending ? "Working…" : action}
+      </Button>
+    );
+
+  /** A connect's refusal, under its row. */
+  const rowRefusal = (row: string) =>
+    rowError?.row === row ? (
+      <p
+        role="alert"
+        className={`${SPACING.inner.pb} text-xs text-[var(--error-text)]`}
+      >
+        {rowError.message}
+      </p>
+    ) : null;
+
+  /** A provider's one row; an EHR's, its live connection no vendor row draws. */
+  const providerRow = (provider: OfferedProvider) => {
+    const connection = connectionOf(provider.providerId);
+    // A public service (`authType` none) is connected, with no
+    // button: nothing to connect or disconnect (platform round 2's B5).
+    const keyless = isKeyless(provider.authType);
+    const state = connectionState(connection, provider.authType);
+    const line = connectionLine(
+      connection,
+      provider.authType,
+      provider.displayName,
+    );
+    // An EHR's own row is a live connection no vendor row draws: Disconnect
+    // alone, since its vendor is not known to sign in to again.
+    const action = isSmart(provider.authType)
+      ? connection && connection.status !== "disconnected"
+        ? DISCONNECT_LABEL
+        : null
+      : connectionAction(state, provider.authType);
+    return (
+      <li key={provider.providerId}>
+        <ConnectionRow
+          testId={`connection-${provider.providerId}`}
+          mark={<ConnectionMark icon={provider.icon} />}
+          name={provider.displayName}
+          line={line.text}
+          lineTone={line.tone}
+          right={
+            !canManage || keyless || !action
+              ? null
+              : rowButton(
+                  provider.providerId,
+                  action,
+                  provider.displayName,
+                  () => press(provider),
+                )
+          }
+        />
+        {rowRefusal(provider.providerId)}
+      </li>
+    );
+  };
+
+  const signingInProvider = signingIn
+    ? providers.find((provider) => provider.providerId === signingIn.providerId)
+    : undefined;
 
   return (
     <Group>
@@ -290,68 +494,48 @@ export function ConnectionsPanel({
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-[var(--ring)]">
-          {providers.map((provider) => {
+          {providers.flatMap((provider) => {
             const connection = connectionOf(provider.providerId);
-            // A public service (`authType` none) is connected, with no
-            // button: nothing to connect or disconnect (platform round 2's B5).
-            const keyless = isKeyless(provider.authType);
-            const state = connectionState(connection, provider.authType);
-            const line = connectionLine(
-              connection,
-              provider.authType,
-              provider.displayName,
-            );
-            const action = connectionAction(state, provider.authType);
-            const failed = rowError?.providerId === provider.providerId;
-            return (
-              <li key={provider.providerId}>
-                <ConnectionRow
-                  testId={`connection-${provider.providerId}`}
-                  mark={<ConnectionMark icon={provider.icon} />}
-                  name={provider.displayName}
-                  line={line.text}
-                  lineTone={line.tone}
-                  right={
-                    !canManage || keyless ? null : action ===
-                      DISCONNECT_LABEL ? (
-                      // Red: it ends the connection every flow here acts
-                      // through (the owner's build 12, #5).
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="sm"
-                        disabled={pending}
-                        aria-label={`Disconnect ${provider.displayName}`}
-                        onClick={() => press(provider)}
-                      >
-                        Disconnect
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={pending}
-                        aria-label={actionLabel(action, provider.displayName)}
-                        onClick={() => press(provider)}
-                      >
-                        {busyProvider === provider.providerId && pending
-                          ? "Working…"
-                          : action}
-                      </Button>
-                    )
-                  }
-                />
-                {failed ? (
-                  <p
-                    role="alert"
-                    className={`${SPACING.inner.pb} text-xs text-[var(--error-text)]`}
-                  >
-                    {rowError.message}
-                  </p>
-                ) : null}
-              </li>
-            );
+            const choices = isSmart(provider.authType)
+              ? vendorChoicesOf(provider)
+              : [];
+            if (choices.length === 0) return [providerRow(provider)];
+            const unlisted = unlistedConnection(choices, connection);
+            return [
+              ...(unlisted ? [providerRow(provider)] : []),
+              ...choices.map((choice) => {
+                const row = vendorRow(provider, choice);
+                const state = vendorRowState(choice, connection);
+                const line = vendorRowLine(
+                  choice,
+                  connection,
+                  provider.authType,
+                );
+                const action = vendorRowAction(state, provider.authType, {
+                  offered: Boolean(smartVendor(provider, choice.id)),
+                  connection,
+                });
+                return (
+                  <li key={row}>
+                    <ConnectionRow
+                      testId={`connection-${row}`}
+                      mark={<ConnectionMark icon={choice.icon} />}
+                      name={choice.label}
+                      line={line.text}
+                      lineTone={line.tone}
+                      right={
+                        canManage && action
+                          ? rowButton(row, action, choice.label, () =>
+                              pressVendor(provider, choice),
+                            )
+                          : null
+                      }
+                    />
+                    {rowRefusal(row)}
+                  </li>
+                );
+              }),
+            ];
           })}
         </ul>
       )}
@@ -374,14 +558,14 @@ export function ConnectionsPanel({
             id="disconnect-connection-title"
             className="text-xl font-semibold text-[var(--text)]"
           >
-            {disconnectTitle(disconnecting.displayName)}
+            {disconnectTitle(disconnecting.name)}
           </h2>
           <p
             id="disconnect-connection-description"
             className={`${SPACING.title.top} text-sm text-[var(--muted)]`}
           >
             {disconnectBody(
-              connectionOf(disconnecting.providerId)?.usedByCount ?? 0,
+              connectionOf(disconnecting.provider.providerId)?.usedByCount ?? 0,
             )}
           </p>
           <FormError message={disconnectError} className={SPACING.inner.top} />
@@ -413,97 +597,94 @@ export function ConnectionsPanel({
           onClose={close}
           bubble
           ariaLabelledBy="connect-provider-title"
-          ariaDescribedBy={
-            opensSignInForm(selectedProvider.authType)
-              ? undefined
-              : "connect-provider-description"
-          }
+          ariaDescribedBy="connect-provider-description"
           zIndex={100}
         >
           <h2
             id="connect-provider-title"
             className="text-xl font-semibold text-[var(--text)]"
           >
-            Connect {selectedProvider.displayName}
+            Connect {selectedVendor?.label ?? selectedProvider.displayName}
           </h2>
-          {opensSignInForm(selectedProvider.authType) ? (
-            <SignInForm
-              provider={selectedProvider}
-              workspaceId={workspaceId}
-              replaces={connectionOf(selectedProvider.providerId)?.id}
-              returnTo={returnTo}
-              onAlready={(connectedAs) => {
-                setNotice(
-                  `${selectedProvider.displayName} is already connected as ${connectedAs}, with everything it needs — there is nothing to authorize.`,
-                );
-                close();
-                router.refresh();
-              }}
-              onCancel={close}
-              onReread={() => router.refresh()}
+          <p
+            id="connect-provider-description"
+            className={`${SPACING.title.top} text-sm text-[var(--muted)]`}
+          >
+            Provide the connection details supplied by this provider.
+          </p>
+          <form
+            onSubmit={submitKeyForm}
+            className={`${SPACING.group.top} flex flex-col ${SPACING.group.gap}`}
+          >
+            <input
+              type="hidden"
+              name="providerId"
+              value={selectedProvider.providerId}
             />
-          ) : (
-            <>
-              <p
-                id="connect-provider-description"
-                className={`${SPACING.title.top} text-sm text-[var(--muted)]`}
-              >
-                Provide the connection details supplied by this provider.
+            <input
+              type="hidden"
+              name="idempotencyKey"
+              value={connectionIntentKey ?? ""}
+            />
+            <KeyFields
+              provider={selectedProvider}
+              vendor={selectedVendor?.id}
+            />
+            <FormError message={error} />
+            {retryWithSameIntent ? (
+              <p className="text-xs text-[var(--muted)]">
+                This request may still be in progress. Retry with the same
+                details or refresh the connection list; a new connection request
+                was not created.
               </p>
-              <form
-                onSubmit={submitKeyForm}
-                className={`${SPACING.group.top} flex flex-col ${SPACING.group.gap}`}
+            ) : null}
+            <div className={`flex flex-wrap ${SPACING.inner.gap}`}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={close}
+                disabled={pending}
               >
-                <input
-                  type="hidden"
-                  name="providerId"
-                  value={selectedProvider.providerId}
-                />
-                <input
-                  type="hidden"
-                  name="idempotencyKey"
-                  value={connectionIntentKey ?? ""}
-                />
-                <KeyFields provider={selectedProvider} />
-                <FormError message={error} />
-                {retryWithSameIntent ? (
-                  <p className="text-xs text-[var(--muted)]">
-                    This request may still be in progress. Retry with the same
-                    details or refresh the connection list; a new connection
-                    request was not created.
-                  </p>
-                ) : null}
-                <div className={`flex flex-wrap ${SPACING.inner.gap}`}>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={close}
-                    disabled={pending}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={pending}>
-                    {pending
-                      ? "Verifying…"
-                      : retryWithSameIntent
-                        ? "Retry verification"
-                        : "Verify and connect"}
-                  </Button>
-                  {retryWithSameIntent ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={pending}
-                      onClick={() => router.refresh()}
-                    >
-                      Refresh connections
-                    </Button>
-                  ) : null}
-                </div>
-              </form>
-            </>
-          )}
+                Cancel
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending
+                  ? "Verifying…"
+                  : retryWithSameIntent
+                    ? "Retry verification"
+                    : "Verify and connect"}
+              </Button>
+              {retryWithSameIntent ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => router.refresh()}
+                >
+                  Refresh connections
+                </Button>
+              ) : null}
+            </div>
+          </form>
         </Modal>
+      ) : null}
+
+      {signingIn && signingInProvider ? (
+        <SignInDialog
+          provider={signingInProvider}
+          vendor={signingIn.vendor}
+          replaces={signingIn.replaces}
+          live={connectionOf(signingIn.providerId)?.id}
+          skipCard={signingIn.skipCard}
+          workspaceId={workspaceId}
+          returnTo={returnTo}
+          onAlready={(connectedAs) => {
+            setSigningIn(null);
+            already(signingIn.vendor.label, connectedAs);
+          }}
+          onClose={() => setSigningIn(null)}
+          onReread={() => router.refresh()}
+        />
       ) : null}
     </Group>
   );

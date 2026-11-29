@@ -12,14 +12,26 @@ import {
 import {
   connectionLine,
   connectionState,
+  replacedConnection,
+  unlistedConnection,
+  vendorChoicesOf,
+  vendorRowLine,
+  vendorRowState,
   type ProviderAuthType,
   type RowConnection,
+  type VendorChoice,
   VENDOR_MEMBER_NOTE,
 } from "@/lib/connection-rows";
 import type { OfferedProvider } from "@/lib/connections";
 import { NONE } from "@/lib/flow-steps";
-import Modal from "@/components/ui/Modal";
-import { SignInForm } from "@/app/account/connections/SignInForm";
+import {
+  accountMismatch,
+  signInCredentials,
+  signsInAtOnce,
+  smartVendor,
+  type SmartVendor,
+} from "@/lib/smart-backend";
+import { SignInDialog } from "@/app/account/connections/SignInDialog";
 import { startConnect } from "@/app/account/connections/start-connect";
 import { SPACING } from "@/lib/spacing";
 
@@ -31,7 +43,7 @@ export type VendorOption = {
   icon: string | null;
   /** Whether it connects through the vendor's consent page, here. */
   connectable: boolean;
-  /** The EHR a person signs in to (`smart-launch`, backend ADR-0054): its provider, whose sign-in form opens here. */
+  /** The EHR a person signs in to (`smart-launch`, backend ADR-0054): its provider, whose vendors are its rows here. */
   signIn?: OfferedProvider;
   /** The provider's `authType`: `none` is a public service, always connected (platform round 2's B5). */
   authType?: ProviderAuthType;
@@ -58,22 +70,30 @@ export const VENDOR_SAVING = "Saving…";
  * or admin, a vendor not connected is connected first through the vendor's
  * sign-in — the browser comes back to `returnTo`, where it is chosen (the
  * owner's build 20 item 2: "If i need to connect then after i click and
- * connection happens then it shoukd take me back"). The EHR a person signs
- * in to (`signIn`, backend ADR-0054) opens its sign-in form (`SignInForm`)
- * right here, and its sign-in comes back to `returnTo` the same way, where it
- * is chosen (the session's D4, Round 22); one that takes a pasted key is
- * connected where its form is, Connections. For a member a
- * vendor not connected is no choice: "Ask an owner or admin to connect it."
+ * connection happens then it shoukd take me back"); one that takes a pasted
+ * key is connected where its form is, Connections. For a member a vendor not
+ * connected is no choice: "Ask an owner or admin to connect it."
  *
- * `readOnly` is a member who may not change the integration (Build 23's B3;
- * backend ADR-0043, the platform refuses a member's change): no row is a
- * choice, None and a connected vendor too, and under the list "Only an owner
- * or admin can change the integration." Connect integration passes it for a
- * member, and Set up for a member changing a flow already on. A new flow's Set
- * up stays a member's to choose (ADR-0043 §2: a flow with no stored choice
- * takes a member's first one, None or a vendor), as the app's Set up does
- * (Build 25, the review's R5c 3). ~~Every row read-only for a member, a new
- * flow's Set up too~~ until Build 25.
+ * **The EHR is its vendors' rows** (Round 22, backend ADR-0055; the owner,
+ * 2026-11-29: "only use the one selected by the user in the flow"): the EHR
+ * a person signs in to (`signIn`, ADR-0054) is one row per vendor the
+ * platform lists (`vendorChoices`), each its mark, its label and its state —
+ * "Not available yet" is no choice, nor a vendor no longer offered (not in
+ * `vendors`) that is not connected — and a live connection that names no
+ * listed vendor its own row, as before. The flow holds the EHR's provider:
+ * the workspace's one EHR connection, and the check is on its vendor's row.
+ * A tap on a vendor not connected signs in at once for a fixed address with
+ * nothing to ask (`signsInAtOnce`), else opens its dialog (`SignInDialog`:
+ * Replace first while another EHR is live, its card, the sign-in) right
+ * here, and the sign-in comes back to `returnTo` the same way, where it is
+ * chosen (the session's D4, Round 22).
+ *
+ * `readOnly` is a member who may not change the flow (Build 23's B3; backend
+ * §12.1 #180, the platform refuses a member's change): no row is a choice,
+ * None and a connected vendor too, and under the list "Only an owner or admin
+ * can change the integration." Connect integration and Set up pass it for a
+ * member: only an owner or admin adds or changes a flow. ~~A new flow's Set up
+ * a member's to choose (ADR-0043 §2)~~ until Round 21's stage 1.
  */
 export function VendorRows({
   label,
@@ -105,41 +125,53 @@ export function VendorRows({
   const router = useRouter();
   const [connecting, startConnecting] = useTransition();
   const [connectingFor, setConnectingFor] = useState<string | null>(null);
+  // A connect's answer, under its row (`row`: a provider's id, or a vendor row's).
   const [rowError, setRowError] = useState<{
-    providerId: string;
+    row: string;
     message: string;
   } | null>(null);
-  // The EHR whose sign-in form is open, by its id: drawn from the options
-  // as read now, so a read again brings the connection Replace names.
-  const [signingInFor, setSigningInFor] = useState<string | null>(null);
-  const signingIn =
-    options.find((option) => option.providerId === signingInFor) ?? null;
-  const busy = saving ?? (connecting ? connectingFor : null);
+  // The EHR vendor whose dialog is open, its provider by id: drawn from the
+  // options as read now, so a read again brings the connection Replace names.
+  const [signingIn, setSigningIn] = useState<{
+    providerId: string;
+    vendor: SmartVendor;
+    replaces: string | null;
+    skipCard: boolean;
+  } | null>(null);
+  const signingInOption = signingIn
+    ? options.find((option) => option.providerId === signingIn.providerId)
+    : undefined;
+  const anyBusy = saving !== null || connecting;
   // Each row is named by its vendor alone and described by its line — its
   // state, "Saving…", or who connects it — so a screen reader says both.
   const lineIds = useId();
-  const lineId = (choice: string) => `${lineIds}-${choice}`;
-  const signInTitle = `${lineIds}-sign-in`;
+  const lineId = (row: string) => `${lineIds}-${row}`;
 
-  const connect = (option: VendorOption) => {
-    setConnectingFor(option.providerId);
+  /** A connect begun from a row: an OAuth vendor's, or an EHR vendor's sign-in that begins at once. */
+  const connect = (row: string, option: VendorOption, vendor?: SmartVendor) => {
+    setConnectingFor(row);
     startConnecting(async () => {
       const started = await startConnect(
         workspaceId,
         option.providerId,
         returnTo,
+        vendor ? { credentials: signInCredentials(vendor) } : undefined,
       );
       if (started.status === "already") onChoose(option.providerId);
-      if (started.status === "refused")
+      if (started.status === "refused") {
         setRowError({
-          providerId: option.providerId,
-          message: started.message,
+          row,
+          message: started.replaceable
+            ? accountMismatch(false)
+            : started.message,
         });
+        if (started.replaceable) router.refresh();
+      }
     });
   };
 
   const tap = (option: VendorOption | null) => {
-    if (busy || readOnly) return;
+    if (anyBusy || readOnly) return;
     setRowError(null);
     if (!option) {
       onChoose(NONE);
@@ -152,16 +184,154 @@ export function VendorRows({
       onChoose(option.providerId);
       return;
     }
-    if (!canManage) return;
-    if (option.signIn) {
-      setSigningInFor(option.providerId);
-      return;
-    }
+    // An EHR's own row is a connection no vendor row draws: its vendors' rows sign in.
+    if (!canManage || option.signIn) return;
     if (!option.connectable) {
       router.push("/account/connections");
       return;
     }
-    connect(option);
+    connect(option.providerId, option);
+  };
+
+  /** A tap on an EHR vendor's row (backend ADR-0055). */
+  const tapVendor = (
+    row: string,
+    option: VendorOption & { signIn: OfferedProvider },
+    choice: VendorChoice,
+  ) => {
+    if (anyBusy || readOnly) return;
+    setRowError(null);
+    const connection = option.connection ?? undefined;
+    const state = vendorRowState(choice, connection);
+    if (state === "connected") {
+      onChoose(option.providerId);
+      return;
+    }
+    const vendor = smartVendor(option.signIn, choice.id);
+    if (!canManage || !vendor) return;
+    const replaces = replacedConnection(connection, choice.id);
+    const again = state === "attention";
+    if (signsInAtOnce(vendor, replaces, again)) {
+      connect(row, option, vendor);
+      return;
+    }
+    setSigningIn({
+      providerId: option.providerId,
+      vendor,
+      replaces,
+      skipCard: again,
+    });
+  };
+
+  const refusal = (row: string) =>
+    rowError?.row === row ? (
+      <p
+        role="alert"
+        className={`${SPACING.rowX.x} ${SPACING.inner.pb} text-xs text-[var(--error-text)]`}
+      >
+        {rowError.message}
+      </p>
+    ) : null;
+
+  /** One row, the whole of it the control: its mark, its name, its line, the check. */
+  const radio = ({
+    row,
+    name,
+    icon,
+    line,
+    chosen: isChosen,
+    tappable,
+    busy,
+    onTap,
+  }: {
+    row: string;
+    name: string;
+    icon: string | null;
+    line: { text: string; tone: "muted" | "warn" };
+    chosen: boolean;
+    tappable: boolean;
+    busy: boolean;
+    onTap: () => void;
+  }) => (
+    <div key={row}>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={isChosen}
+        aria-label={name}
+        aria-describedby={lineId(row)}
+        disabled={!tappable || (anyBusy && !busy)}
+        aria-disabled={!tappable || undefined}
+        onClick={tappable ? onTap : undefined}
+        data-testid={`vendor-${row}`}
+        className={`${CONNECTION_ROW} rounded-[var(--radius-md)] ${SPACING.rowX.x} transition enabled:cursor-pointer enabled:hover:bg-[var(--surface-hover)]`}
+      >
+        <ConnectionRowBody
+          mark={<ConnectionMark icon={icon} />}
+          name={name}
+          line={busy ? VENDOR_SAVING : line.text}
+          lineTone={busy ? "muted" : line.tone}
+          lineId={lineId(row)}
+          right={<ChoiceMark chosen={isChosen} />}
+        />
+      </button>
+      {refusal(row)}
+    </div>
+  );
+
+  /** A vendor's own row, as before: its provider, connected or connected here. */
+  const providerRadio = (option: VendorOption) => {
+    const connection = option.connection ?? undefined;
+    const connected =
+      connectionState(connection, option.authType) === "connected";
+    return radio({
+      row: option.providerId,
+      name: option.displayName,
+      icon: option.icon,
+      line:
+        !connected && !canManage
+          ? { text: VENDOR_ASK_ADMIN, tone: "muted" }
+          : connectionLine(connection, option.authType, option.displayName),
+      chosen: chosen === option.providerId,
+      // Connected, or connectable by this person — never when read-only.
+      tappable: !readOnly && (connected || (canManage && !option.signIn)),
+      busy:
+        saving === option.providerId ||
+        (connecting && connectingFor === option.providerId),
+      onTap: () => tap(option),
+    });
+  };
+
+  /** An EHR vendor's row: its mark, its label, its state; the check while the flow's EHR is its connection. */
+  const vendorRadio = (
+    option: VendorOption & { signIn: OfferedProvider },
+    choice: VendorChoice,
+  ) => {
+    const row = `${option.providerId}-${choice.id}`;
+    const connection = option.connection ?? undefined;
+    const state = vendorRowState(choice, connection);
+    const own = connection?.vendor === choice.id;
+    // A vendor no longer offered (not in `vendors`) begins no sign-in: its
+    // connection is Disconnect's alone, on Connections.
+    const offered = Boolean(smartVendor(option.signIn, choice.id));
+    return radio({
+      row,
+      name: choice.label,
+      icon: choice.icon,
+      line:
+        state !== "connected" && state !== "unavailable" && !canManage
+          ? { text: VENDOR_ASK_ADMIN, tone: "muted" }
+          : vendorRowLine(choice, connection, option.authType),
+      chosen: chosen === option.providerId && own,
+      tappable:
+        !readOnly &&
+        (state === "connected" ||
+          (canManage && state !== "unavailable" && offered)),
+      busy:
+        (saving === option.providerId && own) ||
+        (connecting && connectingFor === row),
+      onTap: () => tapVendor(row, option, choice),
+    });
   };
 
   return (
@@ -170,55 +340,17 @@ export function VendorRows({
       aria-label={label}
       className="flex flex-col divide-y divide-[var(--ring)]"
     >
-      {options.map((option) => {
-        const connection = option.connection ?? undefined;
-        const connected =
-          connectionState(connection, option.authType) === "connected";
-        const isChosen = chosen === option.providerId;
-        // Connected, or connectable by this person: the row is the choice —
-        // never when read-only.
-        const tappable = !readOnly && (connected || canManage);
-        const line =
-          busy === option.providerId
-            ? { text: VENDOR_SAVING, tone: "muted" as const }
-            : !connected && !canManage
-              ? { text: VENDOR_ASK_ADMIN, tone: "muted" as const }
-              : connectionLine(connection, option.authType, option.displayName);
-        return (
-          <div key={option.providerId}>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isChosen}
-              aria-label={option.displayName}
-              aria-describedby={lineId(option.providerId)}
-              disabled={
-                !tappable || (busy !== null && busy !== option.providerId)
-              }
-              aria-disabled={!tappable || undefined}
-              onClick={tappable ? () => tap(option) : undefined}
-              data-testid={`vendor-${option.providerId}`}
-              className={`${CONNECTION_ROW} rounded-[var(--radius-md)] ${SPACING.rowX.x} transition enabled:cursor-pointer enabled:hover:bg-[var(--surface-hover)]`}
-            >
-              <ConnectionRowBody
-                mark={<ConnectionMark icon={option.icon} />}
-                name={option.displayName}
-                line={line.text}
-                lineTone={line.tone}
-                lineId={lineId(option.providerId)}
-                right={<ChoiceMark chosen={isChosen} />}
-              />
-            </button>
-            {rowError?.providerId === option.providerId ? (
-              <p
-                role="alert"
-                className={`${SPACING.rowX.x} ${SPACING.inner.pb} text-xs text-[var(--error-text)]`}
-              >
-                {rowError.message}
-              </p>
-            ) : null}
-          </div>
-        );
+      {options.flatMap((option) => {
+        const signIn = option.signIn;
+        const choices = signIn ? vendorChoicesOf(signIn) : [];
+        if (!signIn || choices.length === 0) return [providerRadio(option)];
+        const ehr = { ...option, signIn };
+        return [
+          ...(unlistedConnection(choices, option.connection ?? undefined)
+            ? [providerRadio(option)]
+            : []),
+          ...choices.map((choice) => vendorRadio(ehr, choice)),
+        ];
       })}
       <button
         type="button"
@@ -226,7 +358,7 @@ export function VendorRows({
         aria-checked={chosen === NONE}
         aria-label="None"
         aria-describedby={lineId(NONE)}
-        disabled={readOnly || (busy !== null && busy !== NONE)}
+        disabled={readOnly || (anyBusy && saving !== NONE)}
         aria-disabled={readOnly || undefined}
         onClick={readOnly ? undefined : () => tap(null)}
         data-testid="vendor-none"
@@ -235,7 +367,7 @@ export function VendorRows({
         <ConnectionRowBody
           mark={<NoneMark />}
           name="None"
-          line={busy === NONE ? VENDOR_SAVING : VENDOR_NONE_SUB}
+          line={saving === NONE ? VENDOR_SAVING : VENDOR_NONE_SUB}
           lineId={lineId(NONE)}
           right={<ChoiceMark chosen={chosen === NONE} />}
         />
@@ -248,33 +380,23 @@ export function VendorRows({
           {VENDOR_MEMBER_NOTE}
         </p>
       ) : null}
-      {signingIn?.signIn ? (
-        <Modal
-          onClose={() => setSigningInFor(null)}
-          bubble
-          ariaLabelledBy={signInTitle}
-          zIndex={100}
-        >
-          <h2
-            id={signInTitle}
-            className="text-xl font-semibold text-[var(--text)]"
-          >
-            Connect {signingIn.displayName}
-          </h2>
-          <SignInForm
-            provider={signingIn.signIn}
-            workspaceId={workspaceId}
-            replaces={signingIn.connection?.id}
-            returnTo={returnTo}
-            onAlready={() => {
-              setSigningInFor(null);
-              onChoose(signingIn.providerId);
-              router.refresh();
-            }}
-            onCancel={() => setSigningInFor(null)}
-            onReread={() => router.refresh()}
-          />
-        </Modal>
+      {signingIn && signingInOption?.signIn ? (
+        <SignInDialog
+          provider={signingInOption.signIn}
+          vendor={signingIn.vendor}
+          replaces={signingIn.replaces}
+          live={signingInOption.connection?.id}
+          skipCard={signingIn.skipCard}
+          workspaceId={workspaceId}
+          returnTo={returnTo}
+          onAlready={() => {
+            setSigningIn(null);
+            onChoose(signingIn.providerId);
+            router.refresh();
+          }}
+          onClose={() => setSigningIn(null)}
+          onReread={() => router.refresh()}
+        />
       ) : null}
     </div>
   );

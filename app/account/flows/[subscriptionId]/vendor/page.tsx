@@ -10,7 +10,7 @@ import {
   listConnectionProviders,
   listConnections,
 } from "@/lib/connections";
-import { connectionFor } from "@/lib/connection-rows";
+import { connectionFace, connectionFor } from "@/lib/connection-rows";
 import { opensSignInForm } from "@/lib/smart-backend";
 import {
   chosenVendor,
@@ -99,18 +99,25 @@ export default async function VendorPage(
     entry.requiredConnections,
   ).map((connection) => {
     const provider = providerById.get(connection.providerId);
+    const held =
+      connectionFor(connections.connections, connection.providerId) ?? null;
+    // Named and marked as its connection's vendor, once it names one (ADR-0055).
+    const face = connectionFace(
+      provider,
+      held ?? undefined,
+      provider?.displayName ?? connection.displayName,
+    );
     return {
       providerId: connection.providerId,
-      displayName: provider?.displayName ?? connection.displayName,
-      icon: provider?.icon ?? null,
+      displayName: face.name,
+      icon: face.icon,
       // OAuth here, and the EHR's sign-in: a pasted key is connected on Connections.
       connectable: provider?.authType === "oauth2",
       ...(provider && opensSignInForm(provider.authType)
         ? { signIn: provider }
         : {}),
       authType: provider?.authType,
-      connection:
-        connectionFor(connections.connections, connection.providerId) ?? null,
+      connection: held,
     };
   });
 

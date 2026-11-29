@@ -54,18 +54,22 @@ type Provider = { providerId: string; displayName: string };
  * whose pinned version has no vendor to choose, such as a v1 flow the
  * catalog's newer version makes optional — "Connect {names} first.", on
  * Connections. `connected` says whether the workspace's connection to a
- * provider is live. Never the provider's raw id.
+ * provider is live; `named`, where given, names it as its row does — the EHR
+ * vendor its connection names, "Connect Epic first, or choose None." (backend
+ * ADR-0055) — ahead of the catalog's name. Never the provider's raw id.
  */
 export function owedLines(
   flow: Flow,
   declared: readonly Declared[],
   providers: readonly Provider[],
   connected: (providerId: string) => boolean,
+  named?: (providerId: string) => string | undefined,
 ): OwedLine[] {
   const fields = (flow.setup ?? []).filter(
     (field) => field.control === "connection",
   );
   const nameOf = (providerId: string) =>
+    named?.(providerId) ??
     declared.find((candidate) => candidate.providerId === providerId)
       ?.displayName ??
     providers.find((provider) => provider.providerId === providerId)

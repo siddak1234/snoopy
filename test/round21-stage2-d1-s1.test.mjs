@@ -9,7 +9,6 @@ import {
   SMART_BACKEND_REFUSALS,
   opensKeyForm,
   smartBackendRefusal,
-  vendorField,
 } from "../lib/smart-backend.ts";
 import { visibleWords } from "./blocks-harness.mjs";
 import {
@@ -63,62 +62,44 @@ test("D1: the EHR's Connect opens the key form, as a pasted key's does; OAuth an
   for (const authType of ["oauth2", "none", undefined])
     assert.equal(opensKeyForm(authType), false);
   const panel = code("app/account/connections/ConnectionsPanel.tsx");
-  // Round 22: or the sign-in form, for an EHR a person signs in to
-  // (`round22-epic-sign-in.test.mjs`).
+  // Round 22: an EHR a person signs in to is its vendors' rows, each its own
+  // dialog (`round22-four-ehrs.test.mjs`); a SMART Backend Services EHR's
+  // vendor row opens the key form with its vendor.
   assert.match(
     panel,
-    /if \(opensKeyForm\(provider\.authType\) \|\| opensSignInForm\(provider\.authType\)\) \{/u,
+    /if \(opensKeyForm\(provider\.authType\)\) \{\s*openKeyForm\(provider\);/u,
   );
-  assert.match(panel, /<KeyFields provider=\{selectedProvider\} \/>/u);
-});
-
-test("D1: a vendor picker only for two or more vendors; one is sent unseen; none, or another kind, has no vendor", () => {
-  assert.deepEqual(vendorField(EHR), { kind: "picker", vendors: EHR.vendors });
-  assert.deepEqual(vendorField({ ...EHR, vendors: EHR.vendors.slice(0, 1) }), {
-    kind: "fixed",
-    id: "epic-test",
-  });
-  assert.equal(vendorField({ ...EHR, vendors: [] }), null);
-  assert.equal(
-    vendorField({ authType: "api-key", vendors: EHR.vendors }),
-    null,
+  assert.match(
+    panel,
+    /if \(opensKeyForm\(provider\.authType\)\) \{\s*openKeyForm\(provider, vendor\);/u,
   );
 });
 
-test("D1: the key form draws the vendors as one choice named for the provider, then the FHIR address with its help; one vendor, a hidden value and no choice; a pasted key's form, no vendor", async () => {
+test("D1, Round 22: the key form's vendor is its row's, sent unseen — no picker — then the FHIR address with its help; a pasted key's form, no vendor", async () => {
   const { KeyFields } = await load(KEY_FIELDS);
-  const two = draw(KeyFields, { provider: EHR });
-  assert.deepEqual(visibleWords(two), [
-    "Epic (test system)",
-    "Epic",
+  const markup = draw(KeyFields, { provider: EHR, vendor: "epic" });
+  assert.deepEqual(visibleWords(markup), [
     "FHIR address",
     "Your EHR team gives you this address.",
   ]);
-  const nodes = tree(two);
-  const group = nodes.find((node) => node.attrs.role === "radiogroup");
-  assert.equal(group.attrs["aria-label"], "EHR");
-  const radios = nodes.filter((node) => node.attrs.type === "radio");
-  assert.deepEqual(
-    radios.map((node) => [node.attrs.name, node.attrs.value]),
-    [
-      ["credential:vendor", "epic-test"],
-      ["credential:vendor", "epic"],
-    ],
+  const nodes = tree(markup);
+  assert.equal(nodes.filter((node) => node.attrs.type === "radio").length, 0);
+  assert.equal(
+    nodes.filter((node) => node.attrs.role === "radiogroup").length,
+    0,
   );
-  assert.ok(radios.every((node) => "required" in node.attrs));
+  const hidden = nodes.find((node) => node.attrs.name === "credential:vendor");
+  assert.deepEqual([hidden.attrs.type, hidden.attrs.value], ["hidden", "epic"]);
   const address = nodes.find(
     (node) => node.attrs.name === "credential:fhirBaseUrl",
   );
   assert.equal(address.attrs.type, "text");
-
-  const one = tree(
-    draw(KeyFields, { provider: { ...EHR, vendors: EHR.vendors.slice(0, 1) } }),
-  );
-  assert.equal(one.filter((node) => node.attrs.type === "radio").length, 0);
-  const hidden = one.find((node) => node.attrs.name === "credential:vendor");
-  assert.deepEqual(
-    [hidden.attrs.type, hidden.attrs.value],
-    ["hidden", "epic-test"],
+  // Without a vendor (the sign-in's address box), no vendor field.
+  assert.equal(
+    tree(draw(KeyFields, { provider: EHR })).filter(
+      (node) => node.attrs.name === "credential:vendor",
+    ).length,
+    0,
   );
 
   const key = tree(
@@ -278,6 +259,7 @@ test("S1-11: the account area's error screen, its session kept, makes ONE read t
 
 const DECISION = "/v1/workspaces/w1/approvals/a1/decision";
 const PROVIDERS = "/v1/connections/providers";
+const CONNECTIONS = "/v1/workspaces/w1/connections";
 const expiredBy = (providerId) => ({
   reason: "approval_expired",
   expiredBy: { reason: "connection-disconnected", providerId },
@@ -324,10 +306,11 @@ test("S1-8b: an Approve a disconnect expired says Stage 1's two lines, the provi
           { providerId: "quickbooks", displayName: "QuickBooks Online" },
         ],
       },
+      [CONNECTIONS]: { connections: [] },
     }),
     { ok: false, error: words("QuickBooks"), state: "approval-expired" },
   );
-  assert.deepEqual(globalThis.__asked, [DECISION, PROVIDERS]);
+  assert.deepEqual(globalThis.__asked, [DECISION, PROVIDERS, CONNECTIONS]);
   assert.deepEqual(globalThis.__revalidated, [
     ["/account/approvals"],
     ["/account/runs/[runId]", "page"],
@@ -337,8 +320,44 @@ test("S1-8b: an Approve a disconnect expired says Stage 1's two lines, the provi
     [PROVIDERS]: {
       providers: [{ providerId: "google-drive", displayName: "Google Drive" }],
     },
+    [CONNECTIONS]: { connections: [] },
   });
   assert.equal(google.error, words("Google Drive"));
+  // Round 22 (backend ADR-0055): an EHR connection that names its vendor is
+  // named as that vendor — its connections unread, the provider's name.
+  const ehr = {
+    [DECISION]: refused("ehr-fhir"),
+    [PROVIDERS]: {
+      providers: [
+        {
+          providerId: "ehr-fhir",
+          displayName: "EHR",
+          vendorChoices: [
+            { id: "epic", label: "Epic", icon: "EpicLogo", available: true },
+          ],
+        },
+      ],
+    },
+  };
+  const epic = await approve({
+    ...ehr,
+    [CONNECTIONS]: {
+      connections: [
+        {
+          id: "c1",
+          providerId: "ehr-fhir",
+          status: "disconnected",
+          vendor: "epic",
+        },
+      ],
+    },
+  });
+  assert.equal(epic.error, words("Epic"));
+  const named = await approve({
+    ...ehr,
+    [CONNECTIONS]: platformError(503, undefined, "Service Unavailable"),
+  });
+  assert.equal(named.error, words("EHR"));
   // The names unread: the provider's id, never the platform's sentence.
   const unread = await approve({
     [DECISION]: refused("google-drive"),

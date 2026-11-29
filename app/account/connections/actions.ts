@@ -23,9 +23,10 @@ export type ConnectionActionResult =
     };
 
 /**
- * An EHR sign-in's begin (backend ADR-0054): the vendor and the clinic's FHIR
- * address, as the sign-in form posts them, and — Replace, answering a 409
- * `account_mismatch` — the live connection it replaces.
+ * An EHR sign-in's begin (backend ADR-0054, ADR-0055): the vendor its row
+ * stands for and the clinic's FHIR address — none for a vendor with a fixed
+ * one, which the platform uses — and, Replace, the live connection it
+ * replaces (one EHR connection per workspace at a time).
  */
 export type EhrSignIn = {
   credentials: Record<string, string>;
@@ -67,7 +68,7 @@ function failure(error: unknown): ConnectionActionResult {
  * reauthorization is never reused (backend §12.1 #175) — Reconnect repairs it.
  *
  * An EHR sign-in (`signIn`, backend ADR-0054) begins here too, its vendor and
- * FHIR address as `credentials`: the same two outcomes, and its refusals in
+ * any FHIR address as `credentials`: the same two outcomes, and its refusals in
  * the spec's words (`ehrSignInRefusal`) — a 409 `account_mismatch` one that
  * Replace answers, naming the live connection.
  */
@@ -113,13 +114,18 @@ export async function beginConnectionAuthorization(
   }
 }
 
-/** The sign-in's two values, each trimmed and present; else `null`, and nothing is sent. */
+/**
+ * The sign-in's values, each trimmed: its vendor, and its address when one
+ * was typed (backend ADR-0055: optional for a vendor with a fixed address;
+ * the platform refuses one missing for any other). No vendor, `null`, and
+ * nothing is sent.
+ */
 function ehrCredentials(
   posted: Record<string, string>,
-): { vendor: string; fhirBaseUrl: string } | null {
+): { vendor: string; fhirBaseUrl?: string } | null {
   const vendor = String(posted.vendor ?? "").trim();
   const fhirBaseUrl = String(posted.fhirBaseUrl ?? "").trim();
-  return vendor && fhirBaseUrl ? { vendor, fhirBaseUrl } : null;
+  return vendor ? { vendor, ...(fhirBaseUrl ? { fhirBaseUrl } : {}) } : null;
 }
 
 export async function connectProviderWithKey(
