@@ -126,14 +126,15 @@ test("Connections goes back to the page the connect started on, with how the sig
     read("app/account/connections/start-connect.ts"),
     /rememberConnect\(providerId, returnTo\);\s*window\.location\.assign\(result\.authorizationUrl\);/u,
   );
+  // An OAuth connect, or an EHR vendor's sign-in begun at once (Round 22).
   assert.match(
     panel,
-    /await startConnect\(\s*workspaceId,\s*provider\.providerId,\s*returnTo,?\s*\)/u,
+    /await startConnect\(\s*workspaceId,\s*provider\.providerId,\s*returnTo,\s*vendor \? \{ credentials: signInCredentials\(vendor\) \} : undefined,?\s*\)/u,
   );
   const rows = read("app/account/flows/VendorRows.tsx");
   assert.match(
     rows,
-    /await startConnect\(\s*workspaceId,\s*option\.providerId,\s*returnTo,?\s*\)/u,
+    /await startConnect\(\s*workspaceId,\s*option\.providerId,\s*returnTo,\s*vendor \? \{ credentials: signInCredentials\(vendor\) \} : undefined,?\s*\)/u,
   );
   for (const caller of [panel, rows]) {
     assert.doesNotMatch(
@@ -194,16 +195,18 @@ test("Connect integration (~~Connect vendor~~ until Build 22, the session's S21)
     assert.match(rows, words);
   }
   // The whole row is the control: connected, or connectable by this person,
-  // and never read-only (Build 25, the review's R5c 3).
+  // and never read-only (Build 25, the review's R5c 3); an EHR's, each of its
+  // vendors' rows, never one not available (Round 22).
   assert.match(rows, /role="radio"\s+aria-checked=\{isChosen\}/u);
   assert.match(
     rows,
-    /const tappable = !readOnly && \(connected \|\| canManage\);/u,
+    /tappable: !readOnly && \(connected \|\| \(canManage && !option\.signIn\)\),/u,
   );
   assert.match(
     rows,
-    /disabled=\{\s*!tappable \|\| \(busy !== null && busy !== option\.providerId\)\s*\}/u,
+    /tappable:\s*!readOnly &&\s*\(state === "connected" \|\| \(canManage && state !== "unavailable"\)\),/u,
   );
+  assert.match(rows, /disabled=\{!tappable \|\| \(anyBusy && !busy\)\}/u);
   // The save changes the flow's own setting for that step, every other value as read.
   const actions = read("app/account/flows/actions.ts");
   const save =
@@ -435,19 +438,19 @@ test("a member sees the integration and never changes it: no row is a choice —
   );
   assert.match(
     rows,
-    /const tappable = !readOnly && \(connected \|\| canManage\);/u,
+    /tappable: !readOnly && \(connected \|\| \(canManage && !option\.signIn\)\),/u,
   );
-  assert.match(rows, /if \(busy \|\| readOnly\) return;/u);
+  assert.equal(
+    (rows.match(/if \(anyBusy \|\| readOnly\) return;/gu) ?? []).length,
+    2,
+  );
   // A vendor row: disabled, said so, no tap.
   assert.match(rows, /aria-disabled=\{!tappable \|\| undefined\}/u);
-  assert.match(
-    rows,
-    /onClick=\{tappable \? \(\) => tap\(option\) : undefined\}/u,
-  );
+  assert.match(rows, /onClick=\{tappable \? onTap : undefined\}/u);
   // None: the same.
   assert.match(
     rows,
-    /disabled=\{readOnly \|\| \(busy !== null && busy !== NONE\)\}\s*aria-disabled=\{readOnly \|\| undefined\}\s*onClick=\{readOnly \? undefined : \(\) => tap\(null\)\}/u,
+    /disabled=\{readOnly \|\| \(anyBusy && saving !== NONE\)\}\s*aria-disabled=\{readOnly \|\| undefined\}\s*onClick=\{readOnly \? undefined : \(\) => tap\(null\)\}/u,
   );
   // The note under a read-only list only.
   assert.match(

@@ -12,6 +12,15 @@
  * Used by Connections, a flow page's Connections and vendor row, Set up and
  * the vendor page. Pure, and loaded by its unit test as it is: no React and no
  * `@/` import; its contract types arrive by a type-only import.
+ *
+ * **An EHR is its vendors** (Round 22, backend ADR-0055; the owner,
+ * 2026-11-28: "agnostic meant that a user can select any ehr from connections
+ * as vendors", "connections should show the ehr systems logo then the
+ * name"). A SMART provider is drawn as one row per vendor the platform lists
+ * (`vendorChoices`), each its vendor's mark and label, and a connection that
+ * names its vendor is drawn as that vendor wherever it is named
+ * (`connectionFace`). How a connection is drawn has one home,
+ * `snoopy-backend/providers/README.md`, "The face".
  */
 
 import type { components } from "./generated/platform-contracts/connections";
@@ -49,6 +58,8 @@ export type RowConnection = {
   errorCode?: string;
   /** The company the grant belongs to, read once at connect (backend §12.1 #283). */
   companyName?: string;
+  /** The EHR vendor its sign-in completed with (backend ADR-0055); absent before then. */
+  vendor?: string;
 };
 
 /**
@@ -257,4 +268,159 @@ export function disconnectBody(liveFlows: number): string {
   if (liveFlows > 1)
     return `${liveFlows} live flows use it. They stop until you connect it again.`;
   return "You can connect it again any time.";
+}
+
+/** A vendor row's state while the platform holds no key for it (the owner's D6). */
+export const VENDOR_NOT_AVAILABLE = "Not available yet";
+
+/** An EHR vendor as its row draws it: the providers read's `vendorChoices` (backend ADR-0055). */
+export type VendorChoice = {
+  id: string;
+  label: string;
+  icon: string;
+  /** Whether the platform holds its key, so a sign-in can begin. */
+  available: boolean;
+};
+
+/** A provider as far as its vendors go: a SMART provider lists them. */
+type VendorSource = {
+  icon?: string | null;
+  vendorChoices?: readonly VendorChoice[];
+  vendors?: readonly { id: string; label: string; icon?: string }[];
+};
+
+/**
+ * A SMART provider's rows, in the platform's order (backend ADR-0055): its
+ * `vendorChoices` — every live vendor, its key held or not, and each test
+ * system whose key is held; from a platform before them, its `vendors`, each
+ * available. None for any other provider, which is its own one row.
+ */
+export function vendorChoicesOf(
+  provider: VendorSource | undefined,
+): VendorChoice[] {
+  if (provider?.vendorChoices) return [...provider.vendorChoices];
+  return (provider?.vendors ?? []).map(({ id, label, icon }) => ({
+    id,
+    label,
+    icon: icon ?? "",
+    available: true,
+  }));
+}
+
+/** The vendor a connection names, from its provider's lists; none when it names none they hold. */
+function namedVendor(
+  provider: VendorSource | undefined,
+  connection: Pick<RowConnection, "vendor"> | undefined,
+): { label: string; icon?: string } | undefined {
+  const id = connection?.vendor;
+  if (!id) return undefined;
+  return (
+    provider?.vendorChoices?.find((choice) => choice.id === id) ??
+    provider?.vendors?.find((vendor) => vendor.id === id)
+  );
+}
+
+/** The label of the EHR vendor a connection names (backend ADR-0055); none when it names none. */
+export function vendorLabel(
+  provider: VendorSource | undefined,
+  connection: Pick<RowConnection, "vendor"> | undefined,
+): string | undefined {
+  return namedVendor(provider, connection)?.label;
+}
+
+/**
+ * The face a connection is drawn with, wherever it is named (backend
+ * ADR-0055): the EHR vendor its sign-in names (`vendor`) — that vendor's mark
+ * and label, from the providers read — ahead of every other name, the flow's
+ * "EHR" included; else the provider's own icon and `name`, as before. A
+ * connection made before connections named their vendor keeps that drawing.
+ */
+export function connectionFace(
+  provider: VendorSource | undefined,
+  connection: Pick<RowConnection, "vendor"> | undefined,
+  name: string,
+): { name: string; icon: string | null } {
+  const vendor = namedVendor(provider, connection);
+  return vendor
+    ? { name: vendor.label, icon: vendor.icon ?? null }
+    : { name, icon: provider?.icon ?? null };
+}
+
+/** A vendor row's state: a connection's, or not available yet. */
+export type VendorRowState = ConnectionRowState | "unavailable";
+
+/**
+ * One vendor's row (the owner's D6: "Not available yet" · "Not connected" ·
+ * "Connected" · "Needs attention"): the workspace's EHR connection's state
+ * when it names this vendor; else not connected, or not available yet while
+ * the platform holds no key for it. A connection is never drawn as not
+ * available.
+ */
+export function vendorRowState(
+  choice: VendorChoice,
+  connection: RowConnection | undefined,
+): VendorRowState {
+  const state = connectionState(
+    connection?.vendor === choice.id ? connection : undefined,
+  );
+  return state === "not-connected" && !choice.available ? "unavailable" : state;
+}
+
+/** A vendor row's line: as any connection's (`connectionLine`), or "Not available yet". */
+export function vendorRowLine(
+  choice: VendorChoice,
+  connection: RowConnection | undefined,
+  authType?: ProviderAuthType | null,
+): { text: string; tone: "muted" | "warn" } {
+  if (vendorRowState(choice, connection) === "unavailable")
+    return { text: VENDOR_NOT_AVAILABLE, tone: "muted" };
+  return connectionLine(
+    connection?.vendor === choice.id ? connection : undefined,
+    authType,
+    choice.label,
+  );
+}
+
+/** A vendor row's one button, for an owner or admin: none while it is not available. */
+export function vendorRowAction(
+  state: VendorRowState,
+  authType?: ProviderAuthType | null,
+): ReturnType<typeof connectionAction> | null {
+  return state === "unavailable" ? null : connectionAction(state, authType);
+}
+
+/** A connection that still holds its sign-in: any but one disconnected (the platform's rule). */
+function live(connection: RowConnection | undefined): boolean {
+  return Boolean(connection) && connection?.status !== "disconnected";
+}
+
+/**
+ * One EHR connection per workspace at a time (backend ADR-0055, ADR-0019):
+ * the live connection a sign-in to `vendorId` would replace — another
+ * vendor's, or one that names none — whose id Replace sends
+ * (`replaceConnectionId`); none when nothing is live, or it is this vendor's.
+ */
+export function replacedConnection(
+  connection: RowConnection | undefined,
+  vendorId: string,
+): string | null {
+  return connection && live(connection) && connection.vendor !== vendorId
+    ? connection.id
+    : null;
+}
+
+/**
+ * A live EHR connection no vendor row draws — made before connections named
+ * their vendor, or to a vendor the platform no longer lists: drawn as its own
+ * row, the provider's, as before, so it can still be seen and disconnected.
+ */
+export function unlistedConnection<C extends RowConnection>(
+  choices: readonly VendorChoice[],
+  connection: C | undefined,
+): C | undefined {
+  return connection &&
+    live(connection) &&
+    !choices.some((choice) => choice.id === connection.vendor)
+    ? connection
+    : undefined;
 }

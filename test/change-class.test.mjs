@@ -70,7 +70,13 @@ test("docs: Markdown alone runs the docs checks and the contract tests, with the
       if (statSync(join(root, path)).isDirectory()) walk(path);
       else if (
         /\.(ts|tsx|mjs|js)$/u.test(name) &&
-        /\.md["'`]/u.test(read(path))
+        // Code only: a comment may name a document, as the contract's words
+        // name `snoopy-backend/providers/README.md`, "The face".
+        /\.md["'`]/u.test(
+          read(path)
+            .replace(/\/\*[\s\S]*?\*\//gu, "")
+            .replace(/^\s*\/\/.*$/gmu, ""),
+        )
       )
         reads.push(path);
     }

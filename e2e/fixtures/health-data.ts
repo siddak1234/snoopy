@@ -60,9 +60,42 @@ function signedCopy(
 }
 
 export const ehrProviderId = "ehr-fhir";
+/**
+ * The vendors whose key the fixture's platform holds, in the spec's order
+ * (backend ADR-0055): Epic's test system, at its one made-up address, and
+ * Epic, whose card is the approved words and whose clinic types its own.
+ */
 const EHR_VENDORS = [
-  { id: "epic-test", label: "Epic (test system)" },
-  { id: "epic", label: "Epic" },
+  {
+    id: "epic-test",
+    label: "Epic (test system)",
+    icon: "EpicLogo",
+    test: true,
+    fhirBaseUrl: "https://fhir.epic.example.test/api/FHIR/R4",
+    operations: ["patients.search", "notes.create"],
+  },
+  {
+    id: "epic",
+    label: "Epic",
+    icon: "EpicLogo",
+    card: {
+      title: "Before you sign in",
+      steps: [
+        "Your Epic team downloads Autom8x Code Check.",
+        "They give Epic access to the people who will sign in.",
+        "Sign in with the Epic account your flows should use.",
+      ],
+      copy: 'Please download the Epic app "Autom8x Code Check" (client ID fixture-client-id).',
+    },
+    operations: ["patients.search", "notes.create"],
+    events: ["patient-view"],
+  },
+] satisfies NonNullable<Connections["ConnectionProvider"]["vendors"]>;
+/** The live vendors whose key is not held: drawn, not yet available. */
+const EHR_UNAVAILABLE = [
+  { id: "oracle-health", label: "Oracle Health", icon: "OracleHealthLogo" },
+  { id: "eclinicalworks", label: "eClinicalWorks", icon: "EClinicalWorksLogo" },
+  { id: "athenahealth", label: "athenahealth", icon: "AthenahealthLogo" },
 ];
 const ehrConnectionId = "e4e4e4e4-e4e4-4e4e-8e4e-e4e4e4e4e4e4";
 
@@ -101,6 +134,8 @@ export function healthState() {
     ehrVendors: 0,
     ehrAuth: "smart-launch" as "smart-launch" | "smart-backend",
     ehrHost: null as string | null,
+    // The vendor the connection names (ADR-0055); null, one made before.
+    ehrVendor: null as string | null,
     ehrSignInAgain: false,
     ehrConnects: [] as { key: string | null; credentials: Json }[],
     ehrSignIns: [] as { credentials: Json; replaceConnectionId?: string }[],
@@ -158,11 +193,15 @@ export function healthControls(
       health.ehrVendors = vendors;
       health.ehrAuth = auth;
     },
-    // The EHR signed in to already (backend ADR-0054).
+    // The EHR signed in to already (backend ADR-0054): Epic, at a clinic's
+    // address; `?vendor=none`, a sign-in from before connections named their
+    // vendor (ADR-0055).
     "/__fixture/ehr-connected": () => {
       health.ehrVendors = 2;
       health.ehrAuth = "smart-launch";
       health.ehrHost = "fhir.clinic.example.test";
+      health.ehrVendor =
+        url.searchParams.get("vendor") === "none" ? null : "epic";
     },
     // An EHR sign-in the platform asks to be done again (backend ADR-0054:
     // migration 0015's `no_refresh_token`, or a refresh refused).
@@ -170,6 +209,7 @@ export function healthControls(
       health.ehrVendors = 2;
       health.ehrAuth = "smart-launch";
       health.ehrHost = "fhir.clinic.example.test";
+      health.ehrVendor = "epic";
       health.ehrSignInAgain = true;
     },
   };
@@ -207,6 +247,17 @@ export function ehrProviders(
         },
       ],
       vendors: EHR_VENDORS.slice(0, health.ehrVendors),
+      // The rows (ADR-0055): every live vendor, its key held or not, and the
+      // test system whose key is held.
+      vendorChoices: [
+        ...EHR_VENDORS.map(({ id, label, icon }, index) => ({
+          id,
+          label,
+          icon,
+          available: index < health.ehrVendors,
+        })).filter(({ id, available }) => id !== "epic-test" || available),
+        ...EHR_UNAVAILABLE.map((vendor) => ({ ...vendor, available: false })),
+      ],
     },
   ];
 }
@@ -225,6 +276,7 @@ export function ehrConnections(
       externalAccount: { displayName: health.ehrHost },
       status: health.ehrSignInAgain ? "reauthorization-required" : "connected",
       ...(health.ehrSignInAgain ? { errorCode: "no_refresh_token" } : {}),
+      ...(health.ehrVendor ? { vendor: health.ehrVendor } : {}),
       requiredScopes: [],
       grantedScopes: [],
       usedByCount: 0,
@@ -234,7 +286,8 @@ export function ehrConnections(
 
 /**
  * An EHR sign-in's begin (backend ADR-0054), from `public-edge.ts`'s
- * authorize: a vendor it lists and the clinic's FHIR address. Each address
+ * authorize: a vendor it lists and the clinic's FHIR address — the vendor's
+ * own when it has one and none is sent (ADR-0055). Each address
  * the platform refuses at begin is refused by its reason; another address
  * over the workspace's sign-in is 409 `account_mismatch` unless it names
  * that connection; the same address, signed in, is reused; any other begins,
@@ -258,14 +311,16 @@ export function ehrAuthorize(
     credentials: credentials ?? {},
     ...(replaceConnectionId ? { replaceConnectionId } : {}),
   });
-  const vendor = credentials?.vendor;
-  const address = String(credentials?.fhirBaseUrl ?? "");
-  // `credentials` on another kind, none on this one, or a vendor not listed.
-  if (
-    health.ehrAuth !== "smart-launch" ||
-    !credentials ||
-    !EHR_VENDORS.slice(0, health.ehrVendors).some(({ id }) => id === vendor)
-  )
+  const vendor = EHR_VENDORS.slice(0, health.ehrVendors).find(
+    ({ id }) => id === credentials?.vendor,
+  );
+  const address = String(
+    credentials?.fhirBaseUrl ??
+      (vendor && "fhirBaseUrl" in vendor ? vendor.fhirBaseUrl : ""),
+  );
+  // `credentials` on another kind, none on this one, a vendor not listed,
+  // or no address for a vendor with none of its own.
+  if (health.ehrAuth !== "smart-launch" || !credentials || !vendor || !address)
     return answer(400, {
       ...problem(400, "Bad Request"),
       details: { reason: "credential_invalid" },
@@ -307,6 +362,7 @@ export function ehrAuthorize(
   const returned = refusedOnReturn[address];
   if (!returned) {
     health.ehrHost = host;
+    health.ehrVendor = vendor.id;
     health.ehrSignInAgain = false;
   }
   answer(200, {

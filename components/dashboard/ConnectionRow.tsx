@@ -26,9 +26,12 @@ export const CONNECTION_ROW =
   "flex min-h-16 w-full items-center gap-2 py-3 text-left";
 
 /**
- * A vendor's mark at 24 × 24 (the session's S12): QuickBooks' round symbol,
- * the design's Google glyph, or the icon set's plug for any other name —
- * never a wordmark, so every row lines up.
+ * A vendor's mark in the row's 24 × 24 box (the session's S12;
+ * `snoopy-backend/providers/README.md`, "The face"): QuickBooks' round
+ * symbol, an EHR vendor's file (Round 22), the design's Google glyph, or the
+ * icon set's plug for any other name. A file that is not square — Epic's
+ * wordmark — is fitted inside the box, never stretched or cropped, so every
+ * row's mark is the same size.
  */
 export function ConnectionMark({ icon }: { icon: string | null | undefined }) {
   const mark = brandMark(icon);
@@ -43,7 +46,11 @@ export function ConnectionMark({ icon }: { icon: string | null | undefined }) {
         height={24}
         unoptimized
         data-mark="image"
-        className="size-6 shrink-0"
+        className={
+          mark.ground === "white"
+            ? "size-6 shrink-0 bg-[var(--mark-ground-white)] object-contain"
+            : "size-6 shrink-0 object-contain"
+        }
       />
     );
   }

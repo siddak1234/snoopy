@@ -352,7 +352,7 @@ test("one refusal, one alert, in the connections dialogs (register F52)", () => 
   // alert, and nothing repeats it outside (Build 21: the one connection row).
   assert.match(
     panel,
-    /\{failed \? \(\s*<p\s+role="alert"[^>]*>\s*\{rowError\.message\}/u,
+    /rowError\?\.row === row \? \(\s*<p\s+role="alert"[^>]*>\s*\{rowError\.message\}/u,
   );
   assert.equal(
     (panel.match(/<FormError message=\{error\} \/>/gu) ?? []).length,

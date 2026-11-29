@@ -290,6 +290,16 @@ page reuses:
   Wait for these to finish." and keeps the form, files and key; the older
   `max_concurrent_runs` keeps its flow-busy sentence (`queueFull` in
   `app/account/flows/actions.ts`).
+- **A connection's face**: every connection is drawn as its vendor's
+  official logo, then its name, the same size in every row. The rule's one
+  home is `snoopy-backend/providers/README.md`, "The face" (backend
+  ADR-0055); here it is the one connection row
+  (`components/dashboard/ConnectionRow.tsx`, its mark in the 24 × 24 box,
+  `ConnectionMark`) and the vendors' own files (`lib/brand-logos.ts`, each
+  file's source, date and sha256 held by `test/brand-logos.test.mjs`, which
+  also fails a page that draws a connection without its mark). An EHR is
+  drawn as its vendors (their rows, a vendor's card, the address link and
+  Replace: "Identity and connections" below).
 - **A row that opens a page** is `PageRow` (`components/dashboard/PageRow.tsx`):
   a closed section's box and height, the arrow at its end — or, `boxed`
   false, a row of one card of divided rows (`LIST_CARD`): a list block's
@@ -519,7 +529,7 @@ replaces (backend ADR-0019 §4, ADR-0026). A grant that already holds what the
 provider asks for is reused without consent, and the page says so. Connections
 and a flow step's vendor rows start a connect the same way
 (`app/account/connections/start-connect.ts`). Only an owner or admin
-changes a flow (backend §12.1 #180): a member sees Add on Flows, a flow's
+adds or changes a flow (backend §12.1 #180): a member sees Add on Flows, a flow's
 Set up (its integration and settings, no Turn on or Save), and its Turn on,
 Pause and Archive flow read-only, under "Only an owner or admin can change
 this flow." (`FLOW_CHANGE_ADMIN_ONLY` in `lib/subscription-entitlements.ts`),
@@ -547,60 +557,99 @@ static `/quickbooks/disconnected` ("QuickBooks is disconnected", its
 Intuit; it reads nothing.
 
 The EHR is a SMART provider (`lib/smart-backend.ts`), of either kind the
-contract names, and its form's fields are one: its `credentialFields`, the
-clinic's FHIR address and its help, and its vendor — a picker of radios only
-when the platform lists two or more `vendors`, the one it lists sent unseen
-otherwise (`app/account/connections/KeyFields.tsx`). Nothing secret is typed.
+contract names. **It is drawn as its vendors** (Round 22, backend ADR-0055;
+the owner, 2026-11-28: "agnostic meant that a user can select any ehr from
+connections as vendors. that was the whole point."): one row per vendor the
+platform lists (`vendorChoices`; `vendorChoicesOf` in
+`lib/connection-rows.ts`), on Connections and in a flow step's vendor rows,
+each its mark, its label as the platform spells it — "Epic (test system)",
+"Epic", "Oracle Health", "eClinicalWorks", "athenahealth" — and its state:
+"Not available yet" (no key held: no button, and no choice), "Not
+connected", "Connected" (the clinic's host, as the account), "Needs
+attention"; for an owner or admin its one button, "Connect", "Sign in
+again" or "Disconnect" (`vendorRowState`, `vendorRowLine`,
+`vendorRowAction`; the owner's D6). A live connection that names no listed
+vendor — made before connections named theirs — is its own row, the
+provider's as before, with Disconnect alone (`unlistedConnection`). ~~One
+row "EHR", a picker of the `vendors` as radios from two or more, the bare
+"Sign in" until one was picked, and the address box always drawn~~ until
+Round 22. Nothing secret is typed.
 
-- **A person's sign-in** (backend ADR-0054: `authType` `smart-launch`, the
-  EHR since snoopy-backend #305): Connect opens the sign-in form
-  (`opensSignInForm`, `app/account/connections/SignInForm.tsx`), whose one
-  button is named by the vendor chosen from the platform's whole label —
-  "Sign in with Epic (test system)", "Sign in with Epic" — and is "Sign in"
-  until one is picked; none is picked for the person from two or more
-  (`signInLabel`; the session's D1, Round 22). It begins as an OAuth
-  connect does (`startConnect`), with `credentials` `{vendor, fhirBaseUrl}`,
-  and the browser goes to the EHR's own sign-in page and comes back through
-  the same return (`app/connections/page.tsx`): "Connection completed
-  successfully.", the row naming the clinic's host. One sign-in serves every
-  flow in the workspace. Every refusal is said in the words the backend's
+- **One EHR connection per workspace at a time** (the owner, 2026-11-29:
+  "ensure only one connection at a time ... only use the one selected by the
+  user in the flow"; backend ADR-0019): a vendor's Connect while another EHR
+  connection is live — another vendor's, or one naming none — asks first, in
+  the 409's words, "This workspace is signed in to another EHR address.
+  Replace it?", and Replace sends that connection as `replaceConnectionId`
+  (`replacedConnection`). A flow holds the EHR's provider, so it uses the
+  workspace's one EHR connection, or None.
+- **A vendor's press** (`signsInAtOnce`; `SignInDialog`,
+  `app/account/connections/SignInForm.tsx`): a vendor with a fixed address
+  (`fhirBaseUrl`), no card and nothing to replace — Epic's test system —
+  signs in at once, its answer under its row. Any other opens its dialog,
+  each page only when it has something to ask: Replace; the vendor's card
+  (`card`, the owner's 2026-11-28: "if it is locally to a vendor like epic
+  then it should be in its own pop up card"), its title, its steps numbered
+  "1.", "2.", "3.", "Copy for your {label} team" (its `copy`, "Copied" once on
+  the clipboard, else shown to copy by hand), Continue and Not now — not
+  shown again for "Sign in again"; then the sign-in, at once for a fixed
+  address, else "Type the address your EHR team gave you", which opens the
+  address box (`credentialFields`, the clinic's FHIR address and its help)
+  and "Sign in with {label}" (`signInLabel`). The begin is an OAuth
+  connect's (`startConnect`), with `credentials` `{vendor, fhirBaseUrl?}` —
+  the address left out for a fixed one (`signInCredentials`) — and the
+  browser goes to the EHR's own sign-in page and comes back through the same
+  return (`app/connections/page.tsx`): "Connection completed successfully.",
+  the row naming the clinic's host. One sign-in serves every flow in the
+  workspace.
+- **Its refusals** are said in the words the backend's
   [connections.yaml](../lib/generated/snoopy-backend/docs/openapi/connections.yaml)
   defines once, kept in one place here,
   [`lib/smart-backend.ts`](../lib/smart-backend.ts), and named below by
-  its reason only: at the begin, in the form with what was typed kept, a 400's
-  `fhir_address_refused`, `fhir_not_answering` or `ehr_sign_in_unsupported`
-  (`EHR_SIGN_IN_REFUSALS`, `ehrSignInRefusal`); another address than the
-  workspace's sign-in, the 409 `account_mismatch` (`EHR_ACCOUNT_MISMATCH`),
-  whose question Replace answers — beginning again with what the form holds
-  now and naming the live connection (`replaceConnectionId`). A change to
-  any field takes the question back; while the live connection is not known
-  to the page, the form says the first sentence alone and reads the
-  connections again (`accountMismatch`; the session's D3). On the way back,
-  by the callback's `reason`: `no_refresh_token` and the two address reasons
-  (`EHR_SIGN_IN_RETURNS`, `ehrSignInReturn`). The return keeps only a
-  reason that has words here, and takes it on to the flow page a sign-in
-  started on, whose Set up says it. A sign-in the platform asks for again
-  (`reauthorization-required`) is "Needs attention" with "Sign in again" in
-  Reconnect's place (`connectionAction`; a screen reader's "Sign in again
-  to EHR", `actionLabel`), and signing in again to the same address begins
-  at once, with no question.
+  its reason only: at the begin, in the dialog with what was typed kept, a
+  400's `fhir_address_refused`, `fhir_not_answering` or
+  `ehr_sign_in_unsupported` (`EHR_SIGN_IN_REFUSALS`, `ehrSignInRefusal`); a
+  409 `account_mismatch` (`EHR_ACCOUNT_MISMATCH`) — the workspace signed in
+  elsewhere since the page was read, or another address for the same vendor —
+  whose question Replace answers, beginning again with what the dialog holds
+  now and naming the live connection. A change to the address takes the
+  question back; while the live connection is not known to the page, the
+  dialog (or, for a press that signs in at once, the row) says the first
+  sentence alone and reads the connections again (`accountMismatch`; the
+  session's D3). On the way back, by the callback's `reason`:
+  `no_refresh_token` and the two address reasons (`EHR_SIGN_IN_RETURNS`,
+  `ehrSignInReturn`). The return keeps only a reason that has words here,
+  and takes it on to the flow page a sign-in started on, whose Set up says
+  it. A sign-in the platform asks for again (`reauthorization-required`) is
+  "Needs attention" with "Sign in again" (`connectionAction`; a screen
+  reader's "Sign in again to Epic", `actionLabel`), and signing in again to
+  the same address begins with no question.
 - **SMART Backend Services** (backend ADR-0050, D1: `authType`
-  `smart-backend`, which no provider file uses since #305): Connect opens
-  the key form, as a pasted-key provider's (`opensKeyForm`), and the
-  platform signs with its own key for that vendor. An address it will not
-  use is said by its reason ("Use the https address your EHR team gave
-  you.", "That address didn't answer as a FHIR server.", "Your EHR hasn't
-  turned on Autom8x yet. Ask your EHR team to activate it.";
-  `smartBackendRefusal`; the app's too).
+  `smart-backend`, which no provider file uses since #305): a vendor row's
+  Connect opens the key form, as a pasted-key provider's (`opensKeyForm`),
+  the row's vendor sent unseen (`KeyFields`' `vendor`), and the platform
+  signs with its own key for that vendor. An address it will not use is
+  said by its reason ("Use the https address your EHR team gave you.",
+  "That address didn't answer as a FHIR server.", "Your EHR hasn't turned
+  on Autom8x yet. Ask your EHR team to activate it."; `smartBackendRefusal`;
+  the app's too).
 
-Connected, either kind's row names the clinic's host (`connectionLine`). A
-flow step that offers the EHR — ICD-10 Code Check v6's optional EHR, in its
-own Connections section, through the one connection field (backend
-ADR-0040) — opens the sign-in form for an owner or admin right on Set up (or
-Connect integration; `VendorRows`, its option's `signIn`), and the sign-in
-comes back to that page with the EHR chosen, as an OAuth vendor's connect
-does (the owner's build 20 item 2; the session's D4). A key provider's step
-still sends them to Connections.
+**The connected EHR's own name first** (`connectionFace`, `vendorLabel` in
+`lib/connection-rows.ts`): wherever a connection is named, one that names
+its vendor (`ConnectionState.vendor`) is drawn as that vendor's mark and
+label, from the providers read, ahead of the flow's own name for it ("EHR")
+— a flow page's integration row and what it is owed ("Connect Epic first,
+or choose None."), Set up's and Connect integration's rows, a run's step
+line and an approval a disconnect expired — so ICD-10 Code Check v6 needs no
+new version. A connection that names none keeps its drawing; the EHR
+provider's own icon (`FirstAid`) is never drawn as a vendor's mark. A flow
+step that offers the EHR — v6's optional EHR, in its own Connections
+section, through the one connection field (backend ADR-0040) — draws its
+vendors' rows and None; an owner's or admin's tap on a vendor signs in right
+on Set up (or Connect integration; `VendorRows`, its option's `signIn`), and
+the sign-in comes back to that page with the EHR chosen, as an OAuth
+vendor's connect does (the owner's build 20 item 2; the session's D4). A key
+provider's step still sends them to Connections.
 
 A person who holds a sign-in outside a domain-only organization's verified
 domains (backend §12.1 #221, option b′) sees, in the account area while that

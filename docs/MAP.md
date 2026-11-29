@@ -212,6 +212,7 @@
 - agent `explorer`: Read-only search. Use to find where something lives or is described before reading or editing; returns path:line findings and what was not found. Never edits. ([.claude/agents/explorer.md](../.claude/agents/explorer.md))
 - agent `researcher`: Researches one lens of a flow idea on the web and in the given clones, read-only. Every finding is a URL, an exact quote and a source tier; "not found" is a va… ([.claude/agents/researcher.md](../.claude/agents/researcher.md))
 - agent `reviewer`: Single-pass review of a branch before it lands. Checks correctness, docs kept true (D) and leftovers (A); returns a PASS, FAIL or UNKNOWN verdict with 10 findi… ([.claude/agents/reviewer.md](../.claude/agents/reviewer.md))
+- agent `web-frontend`: The web front end's role agent (snoopy). Job (a), the design check, returns the website's sheet for a round's plan and answers the other areas' questions; job … ([.claude/agents/web-frontend.md](../.claude/agents/web-frontend.md))
 - hook `PreToolUse` (`Bash`): `node "$CLAUDE_PROJECT_DIR/scripts/hooks/require-change-audi…`
 - hook `PreToolUse` (`Bash`): `node "$CLAUDE_PROJECT_DIR/scripts/hooks/require-change-audi…`
 - hook `PreToolUse` (`Bash|Write|Edit|NotebookEdit|Artifact`): `guard.mjs`

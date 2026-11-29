@@ -10,6 +10,13 @@ import {
   type RunDetail,
   type Subscription,
 } from "@/lib/automations";
+import { connectionFor, vendorLabel } from "@/lib/connection-rows";
+import {
+  listConnectionProviders,
+  listConnections,
+  type Connection,
+  type OfferedProvider,
+} from "@/lib/connections";
 import { settingLine, stepTitle } from "@/lib/flow-steps";
 import {
   PlatformNotConfiguredError,
@@ -51,6 +58,12 @@ import type { RunFlow } from "./RunLive";
  * one, the app's M6); a flow that cannot be read costs those two their words,
  * never the page.
  *
+ * A connection is named as its row names it (backend ADR-0055): the EHR
+ * vendor the workspace's connection names — "Epic (test system)" — ahead of
+ * the flow's own name for it ("EHR"), on the step's line and in an approval's
+ * expiry (`providerNames`); the connections and the providers are read for a
+ * flow that declares one, and a read that fails costs only those words.
+ *
  * And, for the run's own page (`withItem`), its job's title when it belongs
  * to one (`run.itemId`): the line under its steps face's flow name (the
  * owner's builds 37 and 39, item 10), one `readItem` that settles alone — a
@@ -78,6 +91,29 @@ async function readItemTitle(
       error instanceof PlatformNotConfiguredError
     )
       return undefined;
+    throw error;
+  }
+}
+
+/** The workspace's connections and the providers, or none when either cannot be read. */
+async function readConnectionFaces(
+  workspaceId: string,
+): Promise<{ providers: OfferedProvider[]; connections: Connection[] }> {
+  try {
+    const [providers, connections] = await Promise.all([
+      listConnectionProviders(),
+      listConnections(workspaceId),
+    ]);
+    return {
+      providers: providers.providers,
+      connections: connections.connections,
+    };
+  } catch (error) {
+    if (
+      error instanceof PlatformServerError ||
+      error instanceof PlatformNotConfiguredError
+    )
+      return { providers: [], connections: [] };
     throw error;
   }
 }
@@ -140,13 +176,21 @@ export async function readRunPage(
     (candidate) => candidate.templateId === detail.run.templateId,
   );
   const setup = subscription?.setup ?? entry?.setup ?? [];
+  const faces = entry?.requiredConnections.length
+    ? await readConnectionFaces(workspaceId)
+    : { providers: [], connections: [] };
   // The run's own integration (§12.1 #290): its saved choices over the flow's
   // settings now, which a run made before they were saved still reads.
   const config = { ...subscription?.config, ...detail.connectionChoices };
   const providerName = (providerId: string) =>
+    vendorLabel(
+      faces.providers.find((provider) => provider.providerId === providerId),
+      connectionFor(faces.connections, providerId),
+    ) ??
     entry?.requiredConnections.find(
       (connection) => connection.providerId === providerId,
-    )?.displayName ?? providerId;
+    )?.displayName ??
+    providerId;
   // The flow's words for the run's files (build 28, item 7: "View resume"):
   // its version's file fields, in order.
   const fileFields = subscription?.runInput
@@ -160,7 +204,7 @@ export async function readRunPage(
         providerNames: Object.fromEntries(
           entry.requiredConnections.map((connection) => [
             connection.providerId,
-            connection.displayName,
+            providerName(connection.providerId),
           ]),
         ),
         ...(fileFields ? { fileFields } : {}),

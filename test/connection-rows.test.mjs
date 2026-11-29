@@ -126,7 +126,7 @@ test("of several rows for one provider, the live one speaks for it", () => {
 
 test("Connections lists every provider in one row each — no description, no 'Used by', no Available connections, no Replace account — and the row is at least 64 tall", () => {
   const panel = code("app/account/connections/ConnectionsPanel.tsx");
-  assert.match(panel, /providers\.map\(\(provider\) => \{/u);
+  assert.match(panel, /providers\.flatMap\(\(provider\) => \{/u);
   assert.match(panel, /<ConnectionRow\b/u);
   for (const removed of [
     /provider\.description/u,
@@ -137,10 +137,10 @@ test("Connections lists every provider in one row each — no description, no 'U
   ])
     assert.doesNotMatch(panel, removed);
   // Disconnect is asked first, in the spec's words.
-  assert.match(panel, /\{disconnectTitle\(disconnecting\.displayName\)\}/u);
+  assert.match(panel, /\{disconnectTitle\(disconnecting\.name\)\}/u);
   assert.match(
     panel,
-    /\{disconnectBody\(\s*connectionOf\(disconnecting\.providerId\)\?\.usedByCount \?\? 0,?\s*\)\}/u,
+    /\{disconnectBody\(\s*connectionOf\(disconnecting\.provider\.providerId\)\?\.usedByCount \?\?\s*0,?\s*\)\}/u,
   );
   assert.match(panel, /\{pending \? "Disconnecting…" : "Disconnect"\}/u);
   const row = read("components/dashboard/ConnectionRow.tsx");

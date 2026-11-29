@@ -18,7 +18,11 @@ import {
   listConnections,
 } from "@/lib/connections";
 import { ehrSignInReturn, opensSignInForm } from "@/lib/smart-backend";
-import { connectionFor, isKeyless } from "@/lib/connection-rows";
+import {
+  connectionFace,
+  connectionFor,
+  isKeyless,
+} from "@/lib/connection-rows";
 import {
   chosenVendor,
   connectionFields,
@@ -206,18 +210,25 @@ export default async function SetupPage(
     saved: chosenVendor(field, subscription.config),
     options: fieldProviders(field, declared).map((connection) => {
       const provider = providerById.get(connection.providerId);
+      const held =
+        connectionFor(connections.connections, connection.providerId) ?? null;
+      // Named and marked as its connection's vendor, once it names one (ADR-0055).
+      const face = connectionFace(
+        provider,
+        held ?? undefined,
+        provider?.displayName ?? connection.displayName,
+      );
       return {
         providerId: connection.providerId,
-        displayName: provider?.displayName ?? connection.displayName,
-        icon: provider?.icon ?? null,
+        displayName: face.name,
+        icon: face.icon,
         connectable: provider?.authType === "oauth2",
-        // The EHR's sign-in opens here, and comes back here (the session's D4).
+        // The EHR's vendors sign in here, and come back here (the session's D4).
         ...(provider && opensSignInForm(provider.authType)
           ? { signIn: provider }
           : {}),
         authType: provider?.authType,
-        connection:
-          connectionFor(connections.connections, connection.providerId) ?? null,
+        connection: held,
       };
     }),
   }));

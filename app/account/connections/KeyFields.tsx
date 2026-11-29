@@ -2,49 +2,29 @@
 
 import { FormInput } from "@/components/ui/FormInput";
 import type { OfferedProvider } from "@/lib/connections";
-import { vendorField } from "@/lib/smart-backend";
-import { SPACING } from "@/lib/spacing";
 
 /**
  * The key form's fields (`ConnectionsPanel`'s Connect), and the EHR's
- * sign-in form's (`SignInForm`): a pasted-key provider's `credentialFields`,
- * each required; and for the EHR, a SMART provider (backend ADR-0050, D1;
- * ADR-0054), its vendor first — the
- * vendors as one choice of radios when the platform lists two or more, the
- * one it lists sent unseen otherwise (`vendorField`) — then its fields, the
- * clinic's FHIR address. Each value is posted as `credential:<name>`, the
- * vendor as `credential:vendor`, which the platform takes beside the address.
+ * sign-in address (`SignInDialog`): a pasted-key provider's
+ * `credentialFields`, each required — for the EHR, a SMART provider (backend
+ * ADR-0050, D1; ADR-0054), the clinic's FHIR address and its help. Each value
+ * is posted as `credential:<name>`; a SMART Backend Services EHR's vendor,
+ * the row's (`vendor`, backend ADR-0055), as `credential:vendor`, unseen,
+ * which the platform takes beside the address. ~~A picker of the vendors, as
+ * radios, from two or more~~ until Round 22: each vendor is its own row.
  */
-export function KeyFields({ provider }: { provider: OfferedProvider }) {
-  const vendor = vendorField(provider);
+export function KeyFields({
+  provider,
+  vendor,
+}: {
+  provider: OfferedProvider;
+  /** The vendor its row stands for, sent unseen; none for any other provider. */
+  vendor?: string;
+}) {
   return (
     <>
-      {vendor?.kind === "fixed" ? (
-        <input type="hidden" name="credential:vendor" value={vendor.id} />
-      ) : null}
-      {vendor?.kind === "picker" ? (
-        <div
-          role="radiogroup"
-          aria-label={provider.displayName}
-          data-testid="vendor-picker"
-          className={`flex flex-col ${SPACING.inner.gap}`}
-        >
-          {vendor.vendors.map((choice) => (
-            <label
-              key={choice.id}
-              className={`flex items-center ${SPACING.inner.gap} text-sm text-[var(--text)]`}
-            >
-              <input
-                type="radio"
-                name="credential:vendor"
-                value={choice.id}
-                required
-                className="size-4 accent-[var(--color-accent)]"
-              />
-              <span>{choice.label}</span>
-            </label>
-          ))}
-        </div>
+      {vendor ? (
+        <input type="hidden" name="credential:vendor" value={vendor} />
       ) : null}
       {provider.credentialFields?.map((field) => (
         <FormInput

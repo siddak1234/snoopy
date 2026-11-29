@@ -8,17 +8,25 @@ import {
 } from "../lib/connection-rows.ts";
 import { STARTED_FROM_EHR, startedByLine } from "../lib/run-progress.ts";
 import {
+  CARD_CONTINUE,
+  CARD_NOT_NOW,
   EHR_ACCOUNT_MISMATCH,
+  EHR_ADDRESS_LINK,
   EHR_SIGN_IN_REFUSALS,
   accountMismatch,
   EHR_SIGN_IN_RETURNS,
+  copyForTeam,
   ehrSignInRefusal,
   ehrSignInReturn,
+  isSmart,
+  numberedSteps,
   opensKeyForm,
   opensSignInForm,
   postedCredentials,
+  signInCredentials,
   signInLabel,
-  vendorField,
+  signsInAtOnce,
+  smartVendor,
 } from "../lib/smart-backend.ts";
 import { withCallbackStatus } from "../app/account/connections/pending-connect.ts";
 import { visibleWords } from "./blocks-harness.mjs";
@@ -36,13 +44,15 @@ import {
 /**
  * Round 22 on the website, against snoopy-backend 6cc381f's contract (PR
  * #306 on #305): the EHR a person signs in to (backend ADR-0054, `authType`
- * `smart-launch`) and the run an EHR's hook started (ADR-0053, `startedBy`).
- * The sign-in form is the key form's fields with one button named by the
- * vendor; its begin is the OAuth connect's, carrying `credentials`; every
- * refusal is in the words `snoopy-backend/docs/openapi/connections.yaml`
- * defines once; a sign-in to do again is "Sign in again". The presses run in
- * the fixture suite (`e2e/ehr-connect.spec.ts`, "R22"); this file holds the
- * rules, the words and the wiring.
+ * `smart-launch`) and the run an EHR's hook started (ADR-0053, `startedBy`);
+ * since 49e0217's (PR #309, ADR-0055) each vendor its own row and its own
+ * dialog — Replace, its card, the sign-in, the address behind its link —
+ * whose begin is the OAuth connect's, carrying `credentials`; every refusal
+ * is in the words `snoopy-backend/docs/openapi/connections.yaml` defines
+ * once; a sign-in to do again is "Sign in again". The rows, the faces and
+ * the marks are `round22-four-ehrs.test.mjs`; the presses run in the fixture
+ * suite (`e2e/ehr-connect.spec.ts`); this file holds the sign-in's rules,
+ * words and wiring.
  */
 
 after(cleanupLoaded);
@@ -77,12 +87,32 @@ const EHR = {
     },
   ],
   vendors: [
-    { id: "epic-test", label: "Epic (test system)" },
-    { id: "epic", label: "Epic" },
+    {
+      id: "epic-test",
+      label: "Epic (test system)",
+      icon: "EpicLogo",
+      test: true,
+      fhirBaseUrl: "https://fhir.epic.example.test/api/FHIR/R4",
+    },
+    {
+      id: "epic",
+      label: "Epic",
+      icon: "EpicLogo",
+      card: {
+        title: "Before you sign in",
+        steps: [
+          "Your Epic team downloads Autom8x Code Check.",
+          "They give Epic access to the people who will sign in.",
+          "Sign in with the Epic account your flows should use.",
+        ],
+        copy: 'Please download the Epic app "Autom8x Code Check" (client ID fixture-client).',
+      },
+    },
   ],
 };
+const [EPIC_TEST, EPIC] = EHR.vendors;
 
-test("R22: the contract pinned is 6cc381f's — smart-launch, authorize's credentials, and a run's startedBy", () => {
+test("R22: the contract pinned keeps smart-launch, authorize's credentials — the address optional since 49e0217 (ADR-0055) — and a run's startedBy", () => {
   assert.match(SPEC, /enum: \[oauth2, api-key, smart-backend, smart-launch\]/u);
   assert.match(
     CONNECTIONS_TYPES,
@@ -90,7 +120,7 @@ test("R22: the contract pinned is 6cc381f's — smart-launch, authorize's creden
   );
   assert.match(
     CONNECTIONS_TYPES,
-    /credentials\?: \{\s*(?:\/\*\*[\s\S]*?\*\/\s*)?vendor: string;\s*(?:\/\*\*[\s\S]*?\*\/\s*)?fhirBaseUrl: string;\s*\}/u,
+    /credentials\?: \{\s*(?:\/\*\*[\s\S]*?\*\/\s*)?vendor: string;\s*(?:\/\*\*[\s\S]*?\*\/\s*)?fhirBaseUrl\?: string;\s*\}/u,
   );
   assert.match(
     AUTOMATIONS_TYPES,
@@ -99,92 +129,161 @@ test("R22: the contract pinned is 6cc381f's — smart-launch, authorize's creden
   assert.match(AUTOMATIONS, /startedBy:\n\s+type: string/u);
 });
 
-test("R22: an EHR a person signs in to opens the sign-in form, not the key form; its vendor is picked only from two or more", () => {
+test("R22: an EHR a person signs in to opens a vendor's dialog, not the key form; either SMART kind is drawn as its vendors", () => {
   assert.equal(opensSignInForm("smart-launch"), true);
   assert.equal(opensKeyForm("smart-launch"), false);
   for (const authType of ["oauth2", "api-key", "smart-backend", "none", null])
     assert.equal(opensSignInForm(authType), false);
-  assert.deepEqual(vendorField(EHR), { kind: "picker", vendors: EHR.vendors });
-  assert.deepEqual(vendorField({ ...EHR, vendors: EHR.vendors.slice(1) }), {
-    kind: "fixed",
-    id: "epic",
-  });
-  assert.equal(vendorField({ ...EHR, vendors: [] }), null);
+  for (const authType of ["smart-launch", "smart-backend"])
+    assert.equal(isSmart(authType), true);
+  for (const authType of ["oauth2", "api-key", "none", undefined])
+    assert.equal(isSmart(authType), false);
+  assert.equal(smartVendor(EHR, "epic"), EPIC);
+  // A vendor whose key is not held has no `vendors` entry: nothing begins.
+  assert.equal(smartVendor(EHR, "athenahealth"), undefined);
   const panel = code("app/account/connections/ConnectionsPanel.tsx");
   assert.match(
     panel,
-    /if \(opensKeyForm\(provider\.authType\) \|\| opensSignInForm\(provider\.authType\)\)/u,
+    /\{signingIn && signingInProvider \? \(\s*<SignInDialog/u,
   );
-  assert.match(
-    panel,
-    /opensSignInForm\(selectedProvider\.authType\) \? \(\s*<SignInForm/u,
-  );
+  assert.doesNotMatch(panel, /opensSignInForm/u);
 });
 
-test("R22: the sign-in button is named by the vendor chosen, from the platform's label — never a name of ours", () => {
-  assert.equal(signInLabel(EHR.vendors, "epic"), "Sign in with Epic");
+test("R22, ADR-0055: a press signs in at once only for a fixed address with no card and nothing to replace; a sign-in done again skips the card", () => {
+  assert.equal(signsInAtOnce(EPIC_TEST, null), true);
+  assert.equal(signsInAtOnce(EPIC_TEST, "c1"), false);
+  assert.equal(signsInAtOnce(EPIC, null), false);
+  assert.equal(signsInAtOnce(EPIC, null, true), false);
+  const fixedWithCard = { ...EPIC, fhirBaseUrl: "https://x.example.test" };
+  assert.equal(signsInAtOnce(fixedWithCard, null), false);
+  assert.equal(signsInAtOnce(fixedWithCard, null, true), true);
+  // The credentials: the vendor, and the address typed only where none is fixed.
+  assert.deepEqual(signInCredentials(EPIC_TEST, "https://typed.example.test"), {
+    vendor: "epic-test",
+  });
+  assert.deepEqual(signInCredentials(EPIC, " https://typed.example.test "), {
+    vendor: "epic",
+    fhirBaseUrl: "https://typed.example.test",
+  });
+  assert.deepEqual(signInCredentials(EPIC, "  "), { vendor: "epic" });
+  assert.deepEqual(signInCredentials(EPIC), { vendor: "epic" });
+});
+
+test("R22: the sign-in button is named by its vendor, from the platform's whole label — never a name of ours, and never the bare Sign in", () => {
+  assert.equal(signInLabel("Epic"), "Sign in with Epic");
   assert.equal(
-    signInLabel(EHR.vendors, "epic-test"),
+    signInLabel("Epic (test system)"),
     "Sign in with Epic (test system)",
   );
-  assert.equal(
-    signInLabel([{ id: "other-ehr", label: "Other EHR" }], "other-ehr"),
-    "Sign in with Other EHR",
-  );
-  for (const chosen of [null, undefined, "", "missing"])
-    assert.equal(signInLabel(EHR.vendors, chosen), "Sign in");
-  assert.equal(signInLabel(undefined, "epic"), "Sign in");
-  assert.doesNotMatch(
-    code("app/account/connections/SignInForm.tsx"),
-    /Epic/u,
-    "no vendor is named in the form's code",
-  );
+  assert.equal(signInLabel("athenahealth"), "Sign in with athenahealth");
+  const form = code("app/account/connections/SignInForm.tsx");
+  assert.doesNotMatch(form, /Epic/u, "no vendor is named in the dialog's code");
+  assert.doesNotMatch(form, /"Sign in"/u);
+  assert.doesNotMatch(code("lib/smart-backend.ts"), /export const SIGN_IN\b/u);
 });
 
-test("R22: the sign-in form draws the key form's fields and its one button: Sign in until a vendor is picked; with one vendor, its name at once", async () => {
-  const { SignInForm } = await load("app/account/connections/SignInForm.tsx");
-  const props = {
+/** The dialog for `vendor`, drawn as its first page. */
+async function dialog(props) {
+  const { SignInDialog } = await load("app/account/connections/SignInForm.tsx");
+  return draw(SignInDialog, {
+    provider: EHR,
+    replaces: null,
     workspaceId: "w1",
     onAlready() {},
-    onCancel() {},
-  };
-  const two = draw(SignInForm, { ...props, provider: EHR });
-  assert.deepEqual(visibleWords(two), [
-    "Epic (test system)",
-    "Epic",
-    "FHIR address",
-    "Your EHR team gives you this address.",
-    "Cancel",
-    "Sign in",
-  ]);
-  const nodes = tree(two);
-  assert.equal(
-    nodes.filter((node) => node.attrs.name === "credential:vendor").length,
-    2,
-  );
-  assert.ok(nodes.some((node) => node.attrs.name === "credential:fhirBaseUrl"));
-  assert.equal(nodes.filter((node) => node.attrs.type === "submit").length, 1);
-  // From two or more, none is chosen for the person (the session's D1).
-  assert.equal(
-    nodes.filter(
-      (node) =>
-        node.attrs.name === "credential:vendor" && "checked" in node.attrs,
-    ).length,
-    0,
-  );
-  const one = draw(SignInForm, {
+    onClose() {},
+    onReread() {},
     ...props,
-    provider: { ...EHR, vendors: EHR.vendors.slice(0, 1) },
   });
-  assert.deepEqual(visibleWords(one).slice(-2), [
-    "Cancel",
-    "Sign in with Epic (test system)",
+}
+
+test("R22, the owner's D6: a vendor's card is its dialog's first page — its title, its steps numbered, Copy for your {label} team, Continue and Not now", async () => {
+  assert.deepEqual(numberedSteps(EPIC.card.steps), [
+    "1. Your Epic team downloads Autom8x Code Check.",
+    "2. They give Epic access to the people who will sign in.",
+    "3. Sign in with the Epic account your flows should use.",
   ]);
-  // Replace only answers a refused begin; never drawn at first.
-  assert.doesNotMatch(two + one, /Replace/u);
+  assert.equal(copyForTeam("Epic"), "Copy for your Epic team");
+  assert.equal(
+    copyForTeam("Oracle Health"),
+    "Copy for your Oracle Health team",
+  );
+  assert.deepEqual([CARD_CONTINUE, CARD_NOT_NOW], ["Continue", "Not now"]);
+  const card = await dialog({ vendor: EPIC });
+  assert.deepEqual(visibleWords(card), [
+    "Before you sign in",
+    "1. Your Epic team downloads Autom8x Code Check.",
+    "2. They give Epic access to the people who will sign in.",
+    "3. Sign in with the Epic account your flows should use.",
+    "Copy for your Epic team",
+    "Not now",
+    "Continue",
+  ]);
+  // The copy is the card's own, never drawn until refused to the clipboard.
+  assert.doesNotMatch(card, /fixture-client/u);
+  // Done again: no card, the sign-in.
+  assert.doesNotMatch(
+    await dialog({ vendor: EPIC, skipCard: true }),
+    /Before you sign in/u,
+  );
 });
 
-test("R22: the begin carries the vendor and address as credentials, and Replace the live connection; a sign-in leaves for the EHR's page", async () => {
+test("R22, the owner's D6: the sign-in asks the address only behind Type the address your EHR team gave you — no box, no button until it is opened", async () => {
+  assert.equal(EHR_ADDRESS_LINK, "Type the address your EHR team gave you");
+  const signIn = await dialog({ vendor: EPIC, skipCard: true });
+  assert.deepEqual(visibleWords(signIn), [
+    "Connect Epic",
+    "Type the address your EHR team gave you",
+    "Cancel",
+  ]);
+  const nodes = tree(signIn);
+  assert.equal(
+    nodes.filter((node) => node.attrs.name === "credential:fhirBaseUrl").length,
+    0,
+  );
+  assert.equal(nodes.filter((node) => node.attrs.type === "submit").length, 0);
+  assert.equal(
+    nodes.filter((node) => node.attrs.name === "credential:vendor").length,
+    0,
+    "the vendor is the row's, never a field",
+  );
+  const form = code("app/account/connections/SignInForm.tsx");
+  assert.match(
+    form,
+    /\{addressOpen \? \(\s*<KeyFields provider=\{provider\} \/>\s*\) : \(\s*<button\s+type="button"\s+onClick=\{\(\) => setAddressOpen\(true\)\}/u,
+  );
+  assert.match(
+    form,
+    /\{addressOpen \? \(\s*<Button type="submit" disabled=\{pending\}>\s*\{pending \? "Working…" : signInLabel\(vendor\.label\)\}/u,
+  );
+});
+
+test("R22, ADR-0055: another EHR live, the dialog asks Replace first in the 409's words — Cancel or Replace — and Replace names it, on to the card or the sign-in", async () => {
+  const replace = await dialog({ vendor: EPIC, replaces: "c1", live: "c1" });
+  assert.deepEqual(visibleWords(replace), [
+    "Connect Epic",
+    EHR_ACCOUNT_MISMATCH,
+    "Cancel",
+    "Replace",
+  ]);
+  const form = code("app/account/connections/SignInForm.tsx");
+  assert.match(
+    form,
+    /useState<Page>\(\s*replaces \? "replace" : card \? "card" : "sign-in",?\s*\)/u,
+  );
+  assert.match(
+    form,
+    /const named = live \?\? replaces \?\? undefined;\s*setReplacing\(named\);\s*onward\("replace", named\);/u,
+  );
+  // On: the card, else the sign-in — begun at once for a fixed address.
+  assert.match(
+    form,
+    /if \(from === "replace" && card\) setPage\("card"\);\s*else if \(vendor\.fhirBaseUrl\) begin\(replaceConnectionId\);\s*else setPage\("sign-in"\);/u,
+  );
+  assert.match(form, /onClick=\{\(\) => onward\("card", replacing\)\}/u);
+  assert.match(form, /begin\(replacing\);/u);
+});
+
+test("R22: the begin carries the vendor and any address as credentials, and Replace the live connection; a sign-in leaves for the EHR's page", async () => {
   const { beginConnectionAuthorization } = await load(
     "app/account/connections/actions.ts",
   );
@@ -225,11 +324,25 @@ test("R22: the begin carries the vendor and address as credentials, and Replace 
   assert.deepEqual(JSON.parse(globalThis.__sent[2].body), {
     providerId: "quickbooks",
   });
-  // Nothing is sent without both values.
+  // ADR-0055: a vendor with a fixed address sends none.
+  await beginConnectionAuthorization("w1", "ehr-fhir", {
+    credentials: { vendor: "epic-test" },
+  });
+  assert.deepEqual(JSON.parse(globalThis.__sent[3].body), {
+    providerId: "ehr-fhir",
+    credentials: { vendor: "epic-test" },
+  });
+  await beginConnectionAuthorization("w1", "ehr-fhir", {
+    credentials: { vendor: "epic-test", fhirBaseUrl: " " },
+  });
+  assert.deepEqual(JSON.parse(globalThis.__sent[4].body).credentials, {
+    vendor: "epic-test",
+  });
+  // Nothing is sent without a vendor.
   platform({});
   assert.deepEqual(
     await beginConnectionAuthorization("w1", "ehr-fhir", {
-      credentials: { vendor: "epic", fhirBaseUrl: " " },
+      credentials: { vendor: " ", fhirBaseUrl: "https://x.example.test" },
     }),
     { ok: false, error: "Complete every required credential field" },
   );
@@ -320,58 +433,57 @@ test("R22: the 409 asks Replace it? only while the connection to replace is know
   );
   assert.ok(prose.includes(`("${accountMismatch(false)} Replace it?")`));
   const form = code("app/account/connections/SignInForm.tsx");
-  // Replace sends what the form holds now — never what a refused begin sent.
+  // Replace sends what the dialog holds now — never what a refused begin sent.
   assert.match(
     form,
-    /const begin = \(replaceConnectionId\?: string\) => \{\s*if \(!form\.current\) return;\s*const credentials = postedCredentials\(new FormData\(form\.current\)\);/u,
+    /const begin = \(replaceConnectionId\?: string\) => \{\s*const sent = credentials\(\);/u,
   );
-  assert.doesNotMatch(form, /\bsent\b|setSent/u);
-  // A 409 that arrives after a field changed offers no Replace: the form must still hold what was refused.
+  // A 409 that arrives after the address changed offers no Replace.
   assert.match(
     form,
-    /if \(started\.replaceable\) \{[\s\S]*?if \(now !== JSON\.stringify\(credentials\)\) return;\s*setMismatch\(true\);/u,
+    /if \(started\.replaceable\) \{[\s\S]*?if \(JSON\.stringify\(credentials\(\)\) !== JSON\.stringify\(sent\)\) return;\s*setMismatch\(true\);\s*if \(!live\) onReread\(\);\s*return;\s*\}/u,
   );
-  // Any change to a field takes the question back.
+  // Any change to the address takes the question back.
   assert.match(
     form,
-    /setVendor\(typeof picked === "string" \? picked : null\);\s*setMismatch\(false\);/u,
-  );
-  // Not known here: the first sentence alone, the connections read again.
-  assert.match(
-    form,
-    /if \(started\.replaceable\) \{[\s\S]*?setMismatch\(true\);\s*if \(!replaces\) onReread\(\);\s*return;\s*\}/u,
+    /onChange=\{\(event\) => \{\s*event\.stopPropagation\(\);\s*setMismatch\(false\);/u,
   );
   assert.match(
     form,
-    /message=\{mismatch \? accountMismatch\(Boolean\(replaces\)\) : error\}/u,
+    /<FormError message=\{mismatch \? accountMismatch\(Boolean\(live\)\) : error\} \/>/u,
   );
-  assert.match(form, /\{mismatch && replaces \? \(/u);
-  assert.match(form, /onClick=\{\(\) => begin\(replaces\)\}/u);
+  assert.match(form, /mismatch && live \? \(/u);
+  assert.match(form, /onClick=\{\(\) => begin\(live\)\}/u);
   for (const caller of [
     "app/account/connections/ConnectionsPanel.tsx",
     "app/account/flows/VendorRows.tsx",
-  ])
+  ]) {
+    const source = code(caller);
+    assert.match(source, /onReread=\{\(\) => router\.refresh\(\)\}/u, caller);
+    // A press that signs in at once: its 409 is the first sentence, read again.
     assert.match(
-      code(caller),
-      /onReread=\{\(\) => router\.refresh\(\)\}/u,
+      source,
+      /started\.replaceable\s*\?\s*accountMismatch\(false\)\s*:\s*started\.message,?\s*\}\);\s*if \(started\.replaceable\) router\.refresh\(\);/u,
       caller,
     );
+  }
 });
 
 test("R22: a sign-in started from a flow's Set up opens there and comes back there, the EHR chosen — never sent to Connections (the session's D4)", () => {
   const rows = code("app/account/flows/VendorRows.tsx");
+  // A vendor's tap: at once, or its dialog, right here.
   assert.match(
     rows,
-    /if \(!canManage\) return;\s*if \(option\.signIn\) \{\s*setSigningInFor\(option\.providerId\);\s*return;\s*\}\s*if \(!option\.connectable\) \{/u,
+    /if \(signsInAtOnce\(vendor, replaces, again\)\) \{\s*connect\(row, option, vendor\);\s*return;\s*\}\s*setSigningIn\(\{/u,
   );
   // The option as read now — a read again brings the connection Replace names.
   assert.match(
     rows,
-    /const signingIn =\s*options\.find\(\(option\) => option\.providerId === signingInFor\) \?\? null;/u,
+    /const signingInOption = signingIn\s*\? options\.find\(\(option\) => option\.providerId === signingIn\.providerId\)\s*: undefined;/u,
   );
   assert.match(
     rows,
-    /<SignInForm\s+provider=\{signingIn\.signIn\}\s+workspaceId=\{workspaceId\}\s+replaces=\{signingIn\.connection\?\.id\}\s+returnTo=\{returnTo\}/u,
+    /<SignInDialog\s+provider=\{signingInOption\.signIn\}\s+vendor=\{signingIn\.vendor\}\s+replaces=\{signingIn\.replaces\}\s+live=\{signingInOption\.connection\?\.id\}[\s\S]*?returnTo=\{returnTo\}/u,
   );
   for (const page of [
     "app/account/flows/[subscriptionId]/setup/page.tsx",
@@ -385,7 +497,7 @@ test("R22: a sign-in started from a flow's Set up opens there and comes back the
   // In a dialog over Set up's own form, its submit is its own.
   assert.match(
     code("app/account/connections/SignInForm.tsx"),
-    /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*begin\(\);/u,
+    /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*begin\(replacing\);/u,
   );
 });
 
@@ -485,10 +597,9 @@ test("R22: an EHR sign-in to do again says Sign in again, its row named for a sc
   );
   const panel = code("app/account/connections/ConnectionsPanel.tsx");
   assert.match(panel, /connectionAction\(state, provider\.authType\)/u);
-  assert.match(
-    panel,
-    /aria-label=\{actionLabel\(action, provider\.displayName\)\}/u,
-  );
+  assert.match(panel, /vendorRowAction\(state, provider\.authType\)/u);
+  assert.match(panel, /aria-label=\{actionLabel\(action, name\)\}/u);
+  assert.equal(actionLabel("Sign in again", "Epic"), "Sign in again to Epic");
 });
 
 test("R22: the form's values are read by name, as the key form posts them", () => {

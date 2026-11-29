@@ -428,7 +428,7 @@ test("B5: a connected app whose authType is none is connected for every workspac
   });
   const panel = read("app/account/connections/ConnectionsPanel.tsx");
   assert.match(panel, /const keyless = isKeyless\(provider\.authType\);/u);
-  assert.match(panel, /!canManage \|\| keyless \? null :/u);
+  assert.match(panel, /!canManage \|\| keyless \|\| !action\s*\? null\s*:/u);
   const setup = read("app/account/flows/[subscriptionId]/setup/page.tsx");
   assert.match(
     setup,

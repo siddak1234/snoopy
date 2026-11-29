@@ -191,16 +191,26 @@ test("a page offers owner-or-admin controls by the platform's own rule (register
   );
   // Every control that changes the connection sits behind the gate: the
   // row's one button (Build 21, spec A4) — Disconnect, or Connect/Reconnect;
-  // none for a public service (`keyless`, platform round 2's B5).
+  // none for a public service (`keyless`, platform round 2's B5); an EHR
+  // vendor's row's the same (Round 22, backend ADR-0055).
   assert.match(
     panel,
-    /right=\{\s*!canManage \|\| keyless \? null : action ===\s*DISCONNECT_LABEL \? \(/u,
+    /right=\{\s*!canManage \|\| keyless \|\| !action\s*\? null\s*: rowButton\(/u,
     "the row's button is behind canManage",
   );
+  assert.match(
+    panel,
+    /right=\{\s*canManage && action\s*\? rowButton\(/u,
+    "a vendor row's button is behind canManage",
+  );
   assert.equal(
-    (panel.match(/onClick=\{\(\) => press\(provider\)\}/gu) ?? []).length,
+    (panel.match(/rowButton\(/gu) ?? []).length,
     2,
-    "Disconnect and Connect/Reconnect are the row's only controls",
+    "Disconnect and Connect/Reconnect, one button, are the row's only controls",
+  );
+  assert.match(
+    panel,
+    /const rowButton = \([\s\S]*?action === DISCONNECT_LABEL \? \(/u,
   );
   // The flow's page and Set up draw the same rows, by the same rule.
   for (const path of [

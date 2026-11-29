@@ -189,6 +189,9 @@
   --art-frame-divider: #343a54;
   --art-frame-dot: #595d6c;
   --art-frame-title: #9397ab;
+  /* A connection mark whose vendor allows only a white ground (athenahealth's
+     brand symbol, lib/brand-logos.ts): FIXED in both themes. */
+  --mark-ground-white: #ffffff;
 }
 
 /* ── Light theme ──────────────────────────────────────────────────────────

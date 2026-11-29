@@ -6,14 +6,24 @@
  *   Connections' key form, as a pasted-key provider is, and the platform
  *   signs with its own key for that vendor.
  * - `smart-launch` (SMART App Launch, ADR-0054; the EHR since then) is
- *   connected by signing in: the same fields go to `authorize` as
- *   `credentials`, and the browser goes to the EHR's own sign-in page and
- *   comes back as an OAuth connect does. One sign-in serves every flow in the
- *   workspace.
+ *   connected by signing in: the vendor and the clinic's address go to
+ *   `authorize` as `credentials`, and the browser goes to the EHR's own
+ *   sign-in page and comes back as an OAuth connect does. One sign-in serves
+ *   every flow in the workspace.
  *
- * Either form's fields come from `credentialFields` (the clinic's FHIR
- * address), and its vendor is picked only when the platform lists two or
- * more `vendors` (it lists only those it holds a key for). Nothing secret is
+ * **The vendor is its row** (Round 22, backend ADR-0055; the owner,
+ * 2026-11-28: "agnostic meant that a user can select any ehr from
+ * connections as vendors"): each vendor the platform lists is its own row
+ * (`vendorChoices`, `lib/connection-rows.ts`), so the vendor a form sends is
+ * the row's, never picked in the form. ~~A picker of radios from two or more
+ * `vendors`, and the bare "Sign in" until one was picked~~ until Round 22.
+ * What every EHR needs is the connection's own step — the clinic's address,
+ * asked only of a vendor with no fixed one (`fhirBaseUrl`), behind
+ * "Type the address your EHR team gave you" — and what one vendor needs is
+ * its card (`card`), the dialog's first page (the owner, 2026-11-28: "if
+ * there are items that are required globally from all ehrs then it should
+ * be part of its own step saved in connections, if it is locally to a vendor
+ * like epic then it should be in its own pop up card"). Nothing secret is
  * typed. A refusal is said in the spec's words, by its reason — the
  * backend's `snoopy-backend/docs/openapi/connections.yaml`, where each is
  * defined once. The same rules and words as the app's.
@@ -21,7 +31,17 @@
  * Pure, and loaded by its unit test as it is: no React and no `@/` import.
  */
 
-type Vendor = { id: string; label: string };
+/** A vendor a sign-in can begin with: the providers read's `vendors` entry (backend ADR-0055). */
+export type SmartVendor = {
+  id: string;
+  label: string;
+  icon?: string;
+  test?: true;
+  /** The one address every clinic of this vendor shares; present, no address is asked. */
+  fhirBaseUrl?: string;
+  /** What the clinic does before anyone signs in: the dialog's first page. */
+  card?: { title: string; steps: string[]; copy: string };
+};
 
 /** A provider whose Connect opens the key form: a pasted key's, or a SMART Backend Services EHR's. */
 export function opensKeyForm(authType: string | undefined | null): boolean {
@@ -33,26 +53,63 @@ export function opensSignInForm(authType: string | undefined | null): boolean {
   return authType === "smart-launch";
 }
 
+/** A SMART provider, of either kind: drawn as its vendors' rows. */
+export function isSmart(authType: string | undefined | null): boolean {
+  return authType === "smart-backend" || opensSignInForm(authType);
+}
+
 /**
- * The form's vendor, for either SMART kind: a picker of the listed vendors
- * when there are two or more; the one listed, sent unseen, when there is
- * one; `null` for a provider that is not a SMART kind, or lists none.
+ * The vendor a row's press begins with: its `vendors` entry, which only a
+ * vendor whose key the platform holds has; `undefined` for any other.
  */
-export function vendorField(provider: {
-  authType: string;
-  vendors?: readonly Vendor[];
-}):
-  | { kind: "picker"; vendors: readonly Vendor[] }
-  | { kind: "fixed"; id: string }
-  | null {
-  if (
-    provider.authType !== "smart-backend" &&
-    !opensSignInForm(provider.authType)
-  )
-    return null;
-  const vendors = provider.vendors ?? [];
-  if (vendors.length >= 2) return { kind: "picker", vendors };
-  return vendors.length === 1 ? { kind: "fixed", id: vendors[0].id } : null;
+export function smartVendor(
+  provider: { vendors?: readonly SmartVendor[] },
+  vendorId: string,
+): SmartVendor | undefined {
+  return provider.vendors?.find((vendor) => vendor.id === vendorId);
+}
+
+/**
+ * What a sign-in sends as `credentials` (backend ADR-0055): the vendor, and
+ * the address typed — none for a vendor with a fixed address, which the
+ * platform then uses.
+ */
+export function signInCredentials(
+  vendor: Pick<SmartVendor, "id" | "fhirBaseUrl">,
+  typed?: string,
+): { vendor: string; fhirBaseUrl?: string } {
+  const address = vendor.fhirBaseUrl ? "" : (typed ?? "").trim();
+  return { vendor: vendor.id, ...(address ? { fhirBaseUrl: address } : {}) };
+}
+
+/**
+ * A press that signs in at once (the session's reading of the task's step
+ * 4): a vendor with a fixed address and no card, nothing to replace — Epic's
+ * test system. Any other opens the dialog.
+ */
+export function signsInAtOnce(
+  vendor: Pick<SmartVendor, "fhirBaseUrl" | "card">,
+  replaces: string | null,
+  skipCard = false,
+): boolean {
+  return Boolean(vendor.fhirBaseUrl) && (!vendor.card || skipCard) && !replaces;
+}
+
+/** The link that opens the address box, for a vendor with no fixed address (the owner's D6). */
+export const EHR_ADDRESS_LINK = "Type the address your EHR team gave you";
+
+/** The card's buttons (the owner's D6): Continue goes on to the sign-in, Not now closes. */
+export const CARD_CONTINUE = "Continue";
+export const CARD_NOT_NOW = "Not now";
+
+/** The card's copy button: "Copy for your Epic team" (D6; another vendor's, the session's pattern). */
+export function copyForTeam(label: string): string {
+  return `Copy for your ${label} team`;
+}
+
+/** A card's steps as the client numbers them: "1. …", "2. …", "3. …" (backend ADR-0055). */
+export function numberedSteps(steps: readonly string[]): string[] {
+  return steps.map((step, index) => `${index + 1}. ${step}`);
 }
 
 /**
@@ -70,22 +127,13 @@ export function postedCredentials(form: {
   return credentials;
 }
 
-/** The sign-in form's button before a vendor is picked. */
-export const SIGN_IN = "Sign in";
-
 /**
- * The sign-in form's button, named by the vendor chosen — "Sign in with
- * Epic", "Sign in with Epic (test system)" — from the platform's whole label
- * for it, so a clinic sees which system it signs in to and another EHR's is
- * its own; "Sign in" until one is picked, and none is picked for the person
- * from two or more (the session's D1, Round 22).
+ * The sign-in's button, named by its vendor from the platform's whole label —
+ * "Sign in with Epic", "Sign in with Epic (test system)" — so a clinic sees
+ * which system it signs in to (the session's D1, Round 22).
  */
-export function signInLabel(
-  vendors: readonly Vendor[] | undefined,
-  vendorId: string | null | undefined,
-): string {
-  const vendor = vendors?.find((candidate) => candidate.id === vendorId);
-  return vendor ? `${SIGN_IN} with ${vendor.label}` : SIGN_IN;
+export function signInLabel(label: string): string {
+  return `Sign in with ${label}`;
 }
 
 /**

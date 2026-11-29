@@ -102,7 +102,7 @@ const ORIGIN_LABEL: Record<RunOrigin, string> = {
  */
 export type RunFlow = {
   name: string;
-  /** Each connection's name by its `providerId`, as the catalog lists it: what an approval a disconnect expired names. */
+  /** Each connection's name by its `providerId`, as its row names it — its EHR vendor's label, else the catalog's (backend ADR-0055): what an approval a disconnect expired names. */
   providerNames?: Readonly<Record<string, string>>;
   /** The file fields of the version the flow runs, in order: what names a run's files ("Resume"). */
   fileFields?: { control: string; title: string }[];

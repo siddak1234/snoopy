@@ -1026,6 +1026,8 @@ test("S1-16: a run's page reads the integration the run started with — its ste
             "export class PlatformServerError extends Error {} export class PlatformNotConfiguredError extends Error {}",
           "@/lib/tenancy":
             "export const roleInWorkspace = async () => 'owner';",
+          "@/lib/connections":
+            "export const listConnectionProviders = async () => ({ providers: [] }); export const listConnections = async () => ({ connections: [] });",
         },
       },
     );
