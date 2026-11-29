@@ -27,9 +27,9 @@
  *   2026-11-29: "we have permission, we are just showing the logo and name",
  *   "see if there are other official logos allowed if not use that but ensure
  *   ui/ux standard"): `EpicLogo`, `OracleHealthLogo`, `EClinicalWorksLogo`,
- *   `AthenahealthLogo` — each vendor's own file, unaltered, fitted inside the
- *   row's 24 × 24 box (never stretched, never cropped). `BRAND_FILE_SOURCES`
- *   records where each came from, the day it was read and why it was chosen;
+ *   `AthenahealthLogo` — each vendor's own file, fitted to the row as "The
+ *   face" says. `BRAND_FILE_SOURCES` records where each came from, the day it
+ *   was read and why it was chosen;
  *   the vendors' own rules are each one's section 9 in
  *   `snoopy-backend/providers/ehr/<vendor>.md`.
  * - Any other name: the icon set, as before. The EHR provider's own `FirstAid`

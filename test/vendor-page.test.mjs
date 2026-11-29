@@ -196,7 +196,8 @@ test("Connect integration (~~Connect vendor~~ until Build 22, the session's S21)
   }
   // The whole row is the control: connected, or connectable by this person,
   // and never read-only (Build 25, the review's R5c 3); an EHR's, each of its
-  // vendors' rows, never one not available (Round 22).
+  // vendors' rows, never one not available, nor one no longer offered
+  // that is not connected (Round 22).
   assert.match(rows, /role="radio"\s+aria-checked=\{isChosen\}/u);
   assert.match(
     rows,
@@ -204,7 +205,7 @@ test("Connect integration (~~Connect vendor~~ until Build 22, the session's S21)
   );
   assert.match(
     rows,
-    /tappable:\s*!readOnly &&\s*\(state === "connected" \|\| \(canManage && state !== "unavailable"\)\),/u,
+    /tappable:\s*!readOnly &&\s*\(state === "connected" \|\|\s*\(canManage && state !== "unavailable" && offered\)\),/u,
   );
   assert.match(rows, /disabled=\{!tappable \|\| \(anyBusy && !busy\)\}/u);
   // The save changes the flow's own setting for that step, every other value as read.

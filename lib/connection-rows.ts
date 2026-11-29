@@ -381,12 +381,43 @@ export function vendorRowLine(
   );
 }
 
-/** A vendor row's one button, for an owner or admin: none while it is not available. */
+/**
+ * A vendor row's one button, for an owner or admin: none while it is not
+ * available. A row whose vendor the platform no longer offers — not in its
+ * `vendors` (`offered` false), so no sign-in to it can begin — has Disconnect
+ * alone while its connection is live, and else none: never "Sign in again"
+ * or Connect (the session's choice, Round 22's review).
+ */
 export function vendorRowAction(
   state: VendorRowState,
   authType?: ProviderAuthType | null,
+  {
+    offered = true,
+    connection,
+  }: { offered?: boolean; connection?: RowConnection } = {},
 ): ReturnType<typeof connectionAction> | null {
-  return state === "unavailable" ? null : connectionAction(state, authType);
+  if (state === "unavailable") return null;
+  if (offered) return connectionAction(state, authType);
+  return state !== "not-connected" && live(connection)
+    ? DISCONNECT_LABEL
+    : null;
+}
+
+/**
+ * A connection's name as its row names it (`connectionFace`), by its
+ * provider among the workspace's connections: the EHR vendor its connection
+ * names — "Epic" — else the provider's own name. Set up's "Connect {names}
+ * first." names each account so.
+ */
+export function connectionName(
+  provider: VendorSource & { providerId: string; displayName: string },
+  connections: readonly RowConnection[],
+): string {
+  return connectionFace(
+    provider,
+    connectionFor(connections, provider.providerId),
+    provider.displayName,
+  ).name;
 }
 
 /** A connection that still holds its sign-in: any but one disconnected (the platform's rule). */

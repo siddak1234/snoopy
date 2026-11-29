@@ -31,7 +31,7 @@ import {
   smartVendor,
   type SmartVendor,
 } from "@/lib/smart-backend";
-import { SignInDialog } from "@/app/account/connections/SignInForm";
+import { SignInDialog } from "@/app/account/connections/SignInDialog";
 import { startConnect } from "@/app/account/connections/start-connect";
 import { SPACING } from "@/lib/spacing";
 
@@ -78,7 +78,8 @@ export const VENDOR_SAVING = "Saving…";
  * 2026-11-29: "only use the one selected by the user in the flow"): the EHR
  * a person signs in to (`signIn`, ADR-0054) is one row per vendor the
  * platform lists (`vendorChoices`), each its mark, its label and its state —
- * "Not available yet" is no choice — and a live connection that names no
+ * "Not available yet" is no choice, nor a vendor no longer offered (not in
+ * `vendors`) that is not connected — and a live connection that names no
  * listed vendor its own row, as before. The flow holds the EHR's provider:
  * the workspace's one EHR connection, and the check is on its vendor's row.
  * A tap on a vendor not connected signs in at once for a fixed address with
@@ -310,6 +311,9 @@ export function VendorRows({
     const connection = option.connection ?? undefined;
     const state = vendorRowState(choice, connection);
     const own = connection?.vendor === choice.id;
+    // A vendor no longer offered (not in `vendors`) begins no sign-in: its
+    // connection is Disconnect's alone, on Connections.
+    const offered = Boolean(smartVendor(option.signIn, choice.id));
     return radio({
       row,
       name: choice.label,
@@ -321,7 +325,8 @@ export function VendorRows({
       chosen: chosen === option.providerId && own,
       tappable:
         !readOnly &&
-        (state === "connected" || (canManage && state !== "unavailable")),
+        (state === "connected" ||
+          (canManage && state !== "unavailable" && offered)),
       busy:
         (saving === option.providerId && own) ||
         (connecting && connectingFor === row),

@@ -1095,7 +1095,7 @@ test("Replace account is off the connection row, and nothing names a connection 
     );
   for (const path of [
     "app/account/connections/actions.ts",
-    "app/account/connections/SignInForm.tsx",
+    "app/account/connections/SignInDialog.tsx",
   ])
     assert.doesNotMatch(code(path), /Replace account/u, path);
   const actions = code("app/account/connections/actions.ts");

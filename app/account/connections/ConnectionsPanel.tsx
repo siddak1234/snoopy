@@ -47,7 +47,7 @@ import {
 } from "@/lib/smart-backend";
 import { connectProviderWithKey, disconnectConnection } from "./actions";
 import { KeyFields } from "./KeyFields";
-import { SignInDialog } from "./SignInForm";
+import { SignInDialog } from "./SignInDialog";
 import {
   PENDING_CONNECT,
   takeConnectReturn,
@@ -104,8 +104,9 @@ function vendorRow(
  * provider is one row per vendor the platform lists (`vendorChoices`) — its
  * mark, its label, its state ("Not available yet", "Not connected",
  * "Connected", "Needs attention") and its one button, none while it is not
- * available — and a live connection that names no listed vendor its own
- * row, as before, with Disconnect. A vendor's Connect signs in at once for a
+ * available, and Disconnect alone for a vendor no longer offered — and a
+ * live connection that names no listed vendor its own row, as before, with
+ * Disconnect. A vendor's Connect signs in at once for a
  * fixed address with nothing to ask (`signsInAtOnce`: Epic's test system);
  * any other opens its dialog (`SignInDialog`): Replace first when another EHR
  * connection is live (one per workspace), its card, then the sign-in. A SMART
@@ -284,12 +285,18 @@ export function ConnectionsPanel({
     opened();
     const connection = connectionOf(provider.providerId);
     const state = vendorRowState(choice, connection);
-    if (state === "connected") {
+    const vendor = smartVendor(provider, choice.id);
+    // Connected, or a vendor no longer offered (`vendorRowAction`): Disconnect.
+    if (
+      vendorRowAction(state, provider.authType, {
+        offered: Boolean(vendor),
+        connection,
+      }) === DISCONNECT_LABEL
+    ) {
       setDisconnectError(null);
       setDisconnecting({ provider, name: choice.label });
       return;
     }
-    const vendor = smartVendor(provider, choice.id);
     if (!vendor) return;
     if (opensKeyForm(provider.authType)) {
       openKeyForm(provider, vendor);
@@ -504,7 +511,10 @@ export function ConnectionsPanel({
                   connection,
                   provider.authType,
                 );
-                const action = vendorRowAction(state, provider.authType);
+                const action = vendorRowAction(state, provider.authType, {
+                  offered: Boolean(smartVendor(provider, choice.id)),
+                  connection,
+                });
                 return (
                   <li key={row}>
                     <ConnectionRow

@@ -290,16 +290,14 @@ page reuses:
   Wait for these to finish." and keeps the form, files and key; the older
   `max_concurrent_runs` keeps its flow-busy sentence (`queueFull` in
   `app/account/flows/actions.ts`).
-- **A connection's face**: every connection is drawn as its vendor's
-  official logo, then its name, the same size in every row. The rule's one
-  home is `snoopy-backend/providers/README.md`, "The face" (backend
-  ADR-0055); here it is the one connection row
-  (`components/dashboard/ConnectionRow.tsx`, its mark in the 24 × 24 box,
-  `ConnectionMark`) and the vendors' own files (`lib/brand-logos.ts`, each
-  file's source, date and sha256 held by `test/brand-logos.test.mjs`, which
-  also fails a page that draws a connection without its mark). An EHR is
-  drawn as its vendors (their rows, a vendor's card, the address link and
-  Replace: "Identity and connections" below).
+- **A connection's face**: its rule's one home is
+  `snoopy-backend/providers/README.md`, "The face" (backend ADR-0055). Here
+  it is the one connection row's mark (`ConnectionMark`,
+  `components/dashboard/ConnectionRow.tsx`), the vendors' own files
+  (`lib/brand-logos.ts`) and `test/brand-logos.test.mjs`, which holds each
+  file's source, date and sha256 and fails a page that draws a connection
+  without its mark. An EHR is drawn as its vendors (their rows, a vendor's
+  card, the address link and Replace: "Identity and connections" below).
 - **A row that opens a page** is `PageRow` (`components/dashboard/PageRow.tsx`):
   a closed section's box and height, the arrow at its end — or, `boxed`
   false, a row of one card of divided rows (`LIST_CARD`): a list block's
@@ -568,32 +566,35 @@ each its mark, its label as the platform spells it — "Epic (test system)",
 connected", "Connected" (the clinic's host, as the account), "Needs
 attention"; for an owner or admin its one button, "Connect", "Sign in
 again" or "Disconnect" (`vendorRowState`, `vendorRowLine`,
-`vendorRowAction`; the owner's D6). A live connection that names no listed
-vendor — made before connections named theirs — is its own row, the
-provider's as before, with Disconnect alone (`unlistedConnection`). ~~One
-row "EHR", a picker of the `vendors` as radios from two or more, the bare
-"Sign in" until one was picked, and the address box always drawn~~ until
-Round 22. Nothing secret is typed.
+`vendorRowAction`; the owner's D6). A row whose vendor the platform no
+longer offers (not in its `vendors`), needing attention, has Disconnect
+alone, never "Sign in again", and is no choice in a flow step's rows
+(_session's choice_). A live connection that names no listed vendor — made
+before connections named theirs — is its own row, the provider's as before,
+with Disconnect alone (`unlistedConnection`; _session's choice_). ~~One row
+"EHR", a picker of the `vendors` as radios from two or more, the bare "Sign
+in" until one was picked, and the address box always drawn~~ until Round
+22. Nothing secret is typed.
 
 - **One EHR connection per workspace at a time** (the owner, 2026-11-29:
   "ensure only one connection at a time ... only use the one selected by the
   user in the flow"; backend ADR-0019): a vendor's Connect while another EHR
   connection is live — another vendor's, or one naming none — asks first, in
-  the 409's words, "This workspace is signed in to another EHR address.
-  Replace it?", and Replace sends that connection as `replaceConnectionId`
-  (`replacedConnection`). A flow holds the EHR's provider, so it uses the
-  workspace's one EHR connection, or None.
-- **A vendor's press** (`signsInAtOnce`; `SignInDialog`,
-  `app/account/connections/SignInForm.tsx`): a vendor with a fixed address
+  the 409's words (`EHR_ACCOUNT_MISMATCH`, below), and Replace sends that
+  connection as `replaceConnectionId` (`replacedConnection`). A flow holds
+  the EHR's provider, so it uses the workspace's one EHR connection, or None.
+- **A vendor's press** (`signsInAtOnce`;
+  `app/account/connections/SignInDialog.tsx`): a vendor with a fixed address
   (`fhirBaseUrl`), no card and nothing to replace — Epic's test system —
   signs in at once, its answer under its row. Any other opens its dialog,
   each page only when it has something to ask: Replace; the vendor's card
   (`card`, the owner's 2026-11-28: "if it is locally to a vendor like epic
   then it should be in its own pop up card"), its title, its steps numbered
   "1.", "2.", "3.", "Copy for your {label} team" (its `copy`, "Copied" once on
-  the clipboard, else shown to copy by hand), Continue and Not now — not
-  shown again for "Sign in again"; then the sign-in, at once for a fixed
-  address, else "Type the address your EHR team gave you", which opens the
+  the clipboard, else shown to copy by hand; _session's choice_), Continue
+  and Not now — not shown again for "Sign in again" (_session's choice_);
+  then the sign-in, at once for a fixed address, else "Type the address
+  your EHR team gave you", which opens the
   address box (`credentialFields`, the clinic's FHIR address and its help)
   and "Sign in with {label}" (`signInLabel`). The begin is an OAuth
   connect's (`startConnect`), with `credentials` `{vendor, fhirBaseUrl?}` —
@@ -625,8 +626,9 @@ Round 22. Nothing secret is typed.
   reader's "Sign in again to Epic", `actionLabel`), and signing in again to
   the same address begins with no question.
 - **SMART Backend Services** (backend ADR-0050, D1: `authType`
-  `smart-backend`, which no provider file uses since #305): a vendor row's
-  Connect opens the key form, as a pasted-key provider's (`opensKeyForm`),
+  `smart-backend`, which no provider file uses since #305) is drawn as its
+  vendors' rows too (_session's choice_): a vendor row's Connect opens the
+  key form, as a pasted-key provider's (`opensKeyForm`),
   the row's vendor sent unseen (`KeyFields`' `vendor`), and the platform
   signs with its own key for that vendor. An address it will not use is
   said by its reason ("Use the https address your EHR team gave you.",
@@ -639,10 +641,20 @@ Round 22. Nothing secret is typed.
 its vendor (`ConnectionState.vendor`) is drawn as that vendor's mark and
 label, from the providers read, ahead of the flow's own name for it ("EHR")
 — a flow page's integration row and what it is owed ("Connect Epic first,
-or choose None."), Set up's and Connect integration's rows, a run's step
-line and an approval a disconnect expired — so ICD-10 Code Check v6 needs no
-new version. A connection that names none keeps its drawing; the EHR
-provider's own icon (`FirstAid`) is never drawn as a vendor's mark. A flow
+or choose None."), Set up's and Connect integration's rows and what Turn on
+is owed ("Connect Epic first."; `connectionName`), a run's step line and an
+approval a disconnect expired — so ICD-10 Code Check v6 needs no new
+version. A run's page names the vendor of the workspace's connection today,
+an older run's too (_session's choice_): after a Replace, an older run reads
+the new vendor's name, since the backend sends no vendor per run. A
+connection that names none keeps its drawing; the EHR provider's own icon
+(`FirstAid`) is never drawn as a vendor's mark. A flow saved with `ehr-fhir`
+whose connection is gone (_session's choice_, a known gap): no vendor is
+known once the connection is gone, so its vendor rows have none checked —
+None neither — and the flow page's integration row reads the provider's
+name, "EHR", with the icon set's plug and "Not connected", its Step 1
+"Connect EHR first, or choose None."; a tap on a vendor's row signs in to
+it, and the flow, which holds the provider, uses that connection. A flow
 step that offers the EHR — v6's optional EHR, in its own Connections
 section, through the one connection field (backend ADR-0040) — draws its
 vendors' rows and None; an owner's or admin's tap on a vendor signs in right

@@ -61,8 +61,9 @@ import type { RunFlow } from "./RunLive";
  * A connection is named as its row names it (backend ADR-0055): the EHR
  * vendor the workspace's connection names — "Epic (test system)" — ahead of
  * the flow's own name for it ("EHR"), on the step's line and in an approval's
- * expiry (`providerNames`); the connections and the providers are read for a
- * flow that declares one, and a read that fails costs only those words.
+ * expiry (`providerNames`); the connections and the providers are read
+ * alongside the rest, used for a flow that declares one, and a read that
+ * fails costs only those words.
  *
  * And, for the run's own page (`withItem`), its job's title when it belongs
  * to one (`run.itemId`): the line under its steps face's flow name (the
@@ -153,8 +154,8 @@ export async function readRunPage(
 
   const waited = readsJobApprovals(detail);
   const itemId = withItem ? detail.run.itemId : undefined;
-  const [catalog, approvals, subscription, role, itemTitle] = await Promise.all(
-    [
+  const [catalog, approvals, subscription, role, itemTitle, connectionFaces] =
+    await Promise.all([
       emptyWhenUnavailable(() => listAutomations(workspaceId), {
         automations: [],
         categories: [],
@@ -167,8 +168,9 @@ export async function readRunPage(
       readFlow(workspaceId, detail.run.subscriptionId),
       roleInWorkspace(workspaceId),
       itemId ? readItemTitle(workspaceId, itemId) : undefined,
-    ],
-  );
+      // Alongside the rest, not after the catalog says the flow needs them.
+      readConnectionFaces(workspaceId),
+    ]);
   const jobApprovals = approvals.approvals.filter(
     (approval) => approval.runId === detail.run.id,
   );
@@ -177,7 +179,7 @@ export async function readRunPage(
   );
   const setup = subscription?.setup ?? entry?.setup ?? [];
   const faces = entry?.requiredConnections.length
-    ? await readConnectionFaces(workspaceId)
+    ? connectionFaces
     : { providers: [], connections: [] };
   // The run's own integration (§12.1 #290): its saved choices over the flow's
   // settings now, which a run made before they were saved still reads.

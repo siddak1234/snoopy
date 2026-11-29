@@ -45,7 +45,7 @@ import {
  * Round 22 on the website, against snoopy-backend 6cc381f's contract (PR
  * #306 on #305): the EHR a person signs in to (backend ADR-0054, `authType`
  * `smart-launch`) and the run an EHR's hook started (ADR-0053, `startedBy`);
- * since 49e0217's (PR #309, ADR-0055) each vendor its own row and its own
+ * since f387149's (PR #309, ADR-0055) each vendor its own row and its own
  * dialog — Replace, its card, the sign-in, the address behind its link —
  * whose begin is the OAuth connect's, carrying `credentials`; every refusal
  * is in the words `snoopy-backend/docs/openapi/connections.yaml` defines
@@ -112,7 +112,7 @@ const EHR = {
 };
 const [EPIC_TEST, EPIC] = EHR.vendors;
 
-test("R22: the contract pinned keeps smart-launch, authorize's credentials — the address optional since 49e0217 (ADR-0055) — and a run's startedBy", () => {
+test("R22: the contract pinned keeps smart-launch, authorize's credentials — the address optional since f387149 (ADR-0055) — and a run's startedBy", () => {
   assert.match(SPEC, /enum: \[oauth2, api-key, smart-backend, smart-launch\]/u);
   assert.match(
     CONNECTIONS_TYPES,
@@ -176,7 +176,7 @@ test("R22: the sign-in button is named by its vendor, from the platform's whole 
     "Sign in with Epic (test system)",
   );
   assert.equal(signInLabel("athenahealth"), "Sign in with athenahealth");
-  const form = code("app/account/connections/SignInForm.tsx");
+  const form = code("app/account/connections/SignInDialog.tsx");
   assert.doesNotMatch(form, /Epic/u, "no vendor is named in the dialog's code");
   assert.doesNotMatch(form, /"Sign in"/u);
   assert.doesNotMatch(code("lib/smart-backend.ts"), /export const SIGN_IN\b/u);
@@ -184,7 +184,9 @@ test("R22: the sign-in button is named by its vendor, from the platform's whole 
 
 /** The dialog for `vendor`, drawn as its first page. */
 async function dialog(props) {
-  const { SignInDialog } = await load("app/account/connections/SignInForm.tsx");
+  const { SignInDialog } = await load(
+    "app/account/connections/SignInDialog.tsx",
+  );
   return draw(SignInDialog, {
     provider: EHR,
     replaces: null,
@@ -246,7 +248,7 @@ test("R22, the owner's D6: the sign-in asks the address only behind Type the add
     0,
     "the vendor is the row's, never a field",
   );
-  const form = code("app/account/connections/SignInForm.tsx");
+  const form = code("app/account/connections/SignInDialog.tsx");
   assert.match(
     form,
     /\{addressOpen \? \(\s*<KeyFields provider=\{provider\} \/>\s*\) : \(\s*<button\s+type="button"\s+onClick=\{\(\) => setAddressOpen\(true\)\}/u,
@@ -265,7 +267,7 @@ test("R22, ADR-0055: another EHR live, the dialog asks Replace first in the 409'
     "Cancel",
     "Replace",
   ]);
-  const form = code("app/account/connections/SignInForm.tsx");
+  const form = code("app/account/connections/SignInDialog.tsx");
   assert.match(
     form,
     /useState<Page>\(\s*replaces \? "replace" : card \? "card" : "sign-in",?\s*\)/u,
@@ -432,7 +434,7 @@ test("R22: the 409 asks Replace it? only while the connection to replace is know
     "This workspace is signed in to another EHR address.",
   );
   assert.ok(prose.includes(`("${accountMismatch(false)} Replace it?")`));
-  const form = code("app/account/connections/SignInForm.tsx");
+  const form = code("app/account/connections/SignInDialog.tsx");
   // Replace sends what the dialog holds now — never what a refused begin sent.
   assert.match(
     form,
@@ -496,7 +498,7 @@ test("R22: a sign-in started from a flow's Set up opens there and comes back the
     );
   // In a dialog over Set up's own form, its submit is its own.
   assert.match(
-    code("app/account/connections/SignInForm.tsx"),
+    code("app/account/connections/SignInDialog.tsx"),
     /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*begin\(replacing\);/u,
   );
 });
@@ -597,7 +599,10 @@ test("R22: an EHR sign-in to do again says Sign in again, its row named for a sc
   );
   const panel = code("app/account/connections/ConnectionsPanel.tsx");
   assert.match(panel, /connectionAction\(state, provider\.authType\)/u);
-  assert.match(panel, /vendorRowAction\(state, provider\.authType\)/u);
+  assert.match(
+    panel,
+    /vendorRowAction\(state, provider\.authType, \{\s*offered: Boolean\(smartVendor\(provider, choice\.id\)\),\s*connection,\s*\}\)/u,
+  );
   assert.match(panel, /aria-label=\{actionLabel\(action, name\)\}/u);
   assert.equal(actionLabel("Sign in again", "Epic"), "Sign in again to Epic");
 });
