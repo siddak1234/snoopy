@@ -26,7 +26,8 @@ import {
 } from "./round21-stage2-harness.mjs";
 
 /**
- * Round 22's four EHRs on the website (backend PR #309, f387149; ADR-0055;
+ * Round 22's four EHRs on the website (backend PR #309, f387149, and its
+ * follow-up #310, b9f75c7, the contract pinned; ADR-0055;
  * the owner's D1–D6 of 2026-11-29): an EHR is its vendors' rows — each its
  * mark, its label and its state, from the providers read's `vendorChoices` —
  * one EHR connection per workspace, Replace asked first, and a connection
@@ -108,7 +109,7 @@ const connected = (vendor, rest = {}) => ({
   ...rest,
 });
 
-test("R22, ADR-0055: the contract pinned is f387149's — vendorChoices, each vendor's face, and the connection's vendor", () => {
+test("R22, ADR-0055: the contract pinned (b9f75c7's, #310) has vendorChoices, each vendor's face, and the connection's vendor", () => {
   assert.match(SPEC, /^ {8}vendorChoices:$/mu);
   assert.match(
     TYPES,
